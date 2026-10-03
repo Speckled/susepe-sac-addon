@@ -44,6 +44,8 @@ export function useAddonShell(services: AddonServices) {
       locationIds: [],
       violationTypes: [],
       historyType: 'allViolations',
+      minDurationSeconds: null,
+      maxDurationSeconds: null,
     }),
     suspicious: createOperation('suspicious', {
       ...dateRange,

@@ -88,6 +88,8 @@ export interface ViolationFilters extends DateRangeFilters {
   locationIds: readonly string[]
   violationTypes: readonly ViolationTypeValue[]
   historyType: ViolationHistoryType
+  minDurationSeconds: number | null
+  maxDurationSeconds: number | null
 }
 
 export type ViolationResolutionAction = 'justifyAndNotify' | 'justifyOnly' | 'notifyOnly'

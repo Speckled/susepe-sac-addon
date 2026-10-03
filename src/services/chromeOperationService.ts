@@ -89,6 +89,7 @@ async function executeViolations(
   onProgress: (progress: OperationProgress) => void,
 ): Promise<OperationSummary> {
   validateDateRange(filters)
+  validateDurationRange(filters)
 
   onProgress({ percent: 20, label: 'Preparando', detail: `Verificando e limpando a aba ${activeViolationsSheetName}.` })
   await sheets.ensureWorksheet(spreadsheetId, { name: activeViolationsSheetName, headers: violationHeaders, idColumnIndex: 0 })
@@ -185,6 +186,17 @@ function buildViolationRequestBody(filters: ViolationFilters): Record<string, un
     body.pendingStatus = filters.historyType
   }
 
+  if (filters.minDurationSeconds !== null || filters.maxDurationSeconds !== null) {
+    const params: { minSeconds?: number; maxSeconds?: number } = {}
+    if (filters.minDurationSeconds !== null) {
+      params.minSeconds = filters.minDurationSeconds
+    }
+    if (filters.maxDurationSeconds !== null) {
+      params.maxSeconds = filters.maxDurationSeconds
+    }
+    body.violationDurationParams = params
+  }
+
   return body
 }
 
@@ -260,6 +272,16 @@ function validateDateRange(range: { startDate: string; endDate: string }): void 
   }
   if (daysBetween(range.startDate, range.endDate) > 90) {
     throw operationError('unexpected', 'O intervalo de busca no SAC24 não pode ultrapassar 90 dias.')
+  }
+}
+
+function validateDurationRange(filters: { minDurationSeconds: number | null; maxDurationSeconds: number | null }): void {
+  if (
+    filters.minDurationSeconds !== null &&
+    filters.maxDurationSeconds !== null &&
+    filters.minDurationSeconds > filters.maxDurationSeconds
+  ) {
+    throw operationError('unexpected', 'A duração mínima não pode ser maior que a duração máxima.')
   }
 }
 

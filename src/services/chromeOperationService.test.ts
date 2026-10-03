@@ -213,4 +213,42 @@ describe('chromeOperationService', () => {
     expect(body.regions).toEqual(['10ª Região'])
     expect(body).not.toHaveProperty('regionsList')
   })
+
+  it('omite violationDurationParams quando ambas as durações são nulas', async () => {
+    extraction.extractViolations.mockResolvedValue(violations(1))
+
+    await run('violations', filters)
+
+    expect(extraction.extractViolations.mock.calls[0][0]).not.toHaveProperty('violationDurationParams')
+  })
+
+  it('envia violationDurationParams com minSeconds e maxSeconds conforme selecionado', async () => {
+    extraction.extractViolations.mockResolvedValue(violations(1))
+
+    await run('violations', { ...filters, minDurationSeconds: 300, maxDurationSeconds: 1800 })
+    expect(extraction.extractViolations.mock.calls[0][0]).toMatchObject({
+      violationDurationParams: { minSeconds: 300, maxSeconds: 1800 },
+    })
+
+    extraction.extractViolations.mockClear()
+    await run('violations', { ...filters, minDurationSeconds: 60, maxDurationSeconds: null })
+    expect(extraction.extractViolations.mock.calls[0][0]).toMatchObject({
+      violationDurationParams: { minSeconds: 60 },
+    })
+    expect(extraction.extractViolations.mock.calls[0][0].violationDurationParams).not.toHaveProperty('maxSeconds')
+
+    extraction.extractViolations.mockClear()
+    await run('violations', { ...filters, minDurationSeconds: null, maxDurationSeconds: 3600 })
+    expect(extraction.extractViolations.mock.calls[0][0]).toMatchObject({
+      violationDurationParams: { maxSeconds: 3600 },
+    })
+    expect(extraction.extractViolations.mock.calls[0][0].violationDurationParams).not.toHaveProperty('minSeconds')
+  })
+
+  it('rejeita duração mínima maior que a duração máxima', async () => {
+    await expect(
+      run('violations', { ...filters, minDurationSeconds: 1800, maxDurationSeconds: 300 }),
+    ).rejects.toThrow('A duração mínima não pode ser maior que a duração máxima.')
+    expect(extraction.extractViolations).not.toHaveBeenCalled()
+  })
 })

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   regionOptions,
+  violationDurationOptions,
   violationHistoryTypeOptions,
   violationTypeOptions,
 } from '../constants/operationOptions'
@@ -8,6 +9,7 @@ import type { ViolationFilters, ViolationHistoryType, ViolationTypeValue } from 
 import { useLocationFiltering } from '../composables/useLocationFiltering'
 import DateRangeFields from './DateRangeFields.vue'
 import MultiSelectField from './MultiSelectField.vue'
+import { computed } from 'vue'
 
 const props = defineProps<{
   filters: Readonly<ViolationFilters>
@@ -18,6 +20,17 @@ const emit = defineEmits<{
 }>()
 
 const { availableLocations, pruneLocations } = useLocationFiltering(() => props.filters.regions)
+
+const durationOrderError = computed(() => {
+  if (
+    props.filters.minDurationSeconds !== null &&
+    props.filters.maxDurationSeconds !== null &&
+    props.filters.minDurationSeconds > props.filters.maxDurationSeconds
+  ) {
+    return 'A duração mínima não pode ser maior que a duração máxima.'
+  }
+  return null
+})
 
 function updateDates(range: Pick<ViolationFilters, 'startDate' | 'endDate'>) {
   emit('update', { ...props.filters, ...range })
@@ -44,6 +57,28 @@ function updateHistoryType(event: Event) {
   emit('update', {
     ...props.filters,
     historyType: (event.target as HTMLSelectElement).value as ViolationHistoryType,
+  })
+}
+
+function parseDurationValue(value: string): number | null {
+  if (value === '' || value === 'null') return null
+  const num = Number(value)
+  return Number.isFinite(num) ? num : null
+}
+
+function updateMinDuration(event: Event) {
+  const value = parseDurationValue((event.target as HTMLSelectElement).value)
+  emit('update', {
+    ...props.filters,
+    minDurationSeconds: value,
+  })
+}
+
+function updateMaxDuration(event: Event) {
+  const value = parseDurationValue((event.target as HTMLSelectElement).value)
+  emit('update', {
+    ...props.filters,
+    maxDurationSeconds: value,
   })
 }
 </script>
@@ -90,6 +125,43 @@ function updateHistoryType(event: Event) {
           </option>
         </select>
       </label>
+      <label class="filter-field">
+        <span>Duração mínima</span>
+        <select
+          :value="filters.minDurationSeconds ?? ''"
+          :aria-invalid="durationOrderError !== null || undefined"
+          @change="updateMinDuration"
+        >
+          <option
+            v-for="option in violationDurationOptions"
+            :key="String(option.value)"
+            :value="option.value ?? ''"
+          >
+            {{ option.label }}
+          </option>
+        </select>
+      </label>
+      <label class="filter-field">
+        <span>Duração máxima</span>
+        <select
+          :value="filters.maxDurationSeconds ?? ''"
+          :aria-invalid="durationOrderError !== null || undefined"
+          @change="updateMaxDuration"
+        >
+          <option
+            v-for="option in violationDurationOptions"
+            :key="String(option.value)"
+            :value="option.value ?? ''"
+          >
+            {{ option.label }}
+          </option>
+        </select>
+      </label>
+      <small
+        v-if="durationOrderError"
+        class="filter-error filter-error--full"
+        role="alert"
+      >{{ durationOrderError }}</small>
     </div>
   </div>
 </template>
@@ -131,6 +203,21 @@ function updateHistoryType(event: Event) {
   background: var(--paper);
   border: 1px solid var(--line-strong);
   border-radius: 7px;
+}
+
+.filter-field select[aria-invalid='true'] {
+  border-color: #c65d55;
+}
+
+.filter-error {
+  margin: 0;
+  color: #942f27;
+  font-size: 0.6rem;
+  line-height: 1.35;
+}
+
+.filter-error--full {
+  grid-column: 1 / -1;
 }
 
 @media (max-width: 370px) {

@@ -14,6 +14,8 @@ const operation: OperationState = {
     locationIds: [],
     violationTypes: [],
     historyType: 'allViolations',
+    minDurationSeconds: null,
+    maxDurationSeconds: null,
   },
   progress: null,
   summary: null,
