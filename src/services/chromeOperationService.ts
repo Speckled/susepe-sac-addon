@@ -90,36 +90,29 @@ async function executeViolations(
 ): Promise<OperationSummary> {
   validateDateRange(filters)
 
-  onProgress({ percent: 20, label: 'Extraindo', detail: 'Lendo violações do SAC24.' })
+  onProgress({ percent: 20, label: 'Preparando', detail: `Verificando e limpando a aba ${activeViolationsSheetName}.` })
+  await sheets.ensureWorksheet(spreadsheetId, { name: activeViolationsSheetName, headers: violationHeaders, idColumnIndex: 0 })
+  await sheets.clearDataRows(spreadsheetId, [activeViolationsSheetName])
+
+  onProgress({ percent: 30, label: 'Extraindo', detail: 'Lendo violações do SAC24.' })
 
   const body = buildViolationRequestBody(filters)
   const result = await extraction.extractViolations(body)
 
-  onProgress({ percent: 50, label: 'Normalizando', detail: 'Mapeando e validando registros.' })
+  onProgress({ percent: 55, label: 'Normalizando', detail: 'Mapeando e validando registros.' })
   const rows = mapViolations(result)
-  const valid = rows
+  const unique = dedupeById(rows, (row) => row.ViolationId)
 
-  onProgress({ percent: 70, label: 'Sincronizando', detail: 'Comparando IDs e preparando a planilha.' })
-  const worksheetConfig = { name: activeViolationsSheetName, headers: violationHeaders, idColumnIndex: 0 }
-  await sheets.ensureWorksheet(spreadsheetId, worksheetConfig)
-  const existingIds = await sheets.readIds(spreadsheetId, worksheetConfig)
-
-  const toAppend = valid.filter((row) => {
-    if (existingIds.has(row.ViolationId)) return false
-    existingIds.add(row.ViolationId)
-    return true
-  })
-  const skipped = valid.length - toAppend.length
-
+  onProgress({ percent: 70, label: 'Sincronizando', detail: `Substituindo o conteúdo de ${activeViolationsSheetName}.` })
   const sync = await appendInBatches(
     sheets,
     spreadsheetId,
     activeViolationsSheetName,
-    toAppend.map((row) => violationHeaders.map((h) => row[h])),
+    unique.map((row) => violationHeaders.map((h) => row[h])),
     onProgress,
   )
 
-  return { found: result.rows.length, valid: valid.length, skipped, ...sync }
+  return { found: result.rows.length, valid: rows.length, skipped: rows.length - unique.length, ...sync }
 }
 
 async function executeSuspicious(
@@ -131,12 +124,16 @@ async function executeSuspicious(
 ): Promise<OperationSummary> {
   validateDateRange(filters)
 
-  onProgress({ percent: 20, label: 'Extraindo', detail: 'Lendo situações suspeitas do SAC24.' })
+  onProgress({ percent: 20, label: 'Preparando', detail: `Verificando e limpando a aba ${activeSuspiciousSheetName}.` })
+  await sheets.ensureWorksheet(spreadsheetId, { name: activeSuspiciousSheetName, headers: suspiciousHeaders, idColumnIndex: 0 })
+  await sheets.clearDataRows(spreadsheetId, [activeSuspiciousSheetName])
+
+  onProgress({ percent: 30, label: 'Extraindo', detail: 'Lendo situações suspeitas do SAC24.' })
 
   const body = buildSuspiciousRequestBody(filters)
   const response = await extraction.extractSuspicious(body)
 
-  onProgress({ percent: 50, label: 'Normalizando', detail: 'Mapeando e validando registros.' })
+  onProgress({ percent: 55, label: 'Normalizando', detail: 'Mapeando e validando registros.' })
 
   const locations = Object.fromEntries(locationOptions.map((location) => [location.value, {
     location_name: location.label,
@@ -144,28 +141,18 @@ async function executeSuspicious(
     ...response.locations[location.value],
   }]))
   const rows = mapSuspiciousEvents(response.events, response.offenders, { ...response.locations, ...locations }, response.users)
+  const unique = dedupeById(rows, (row) => row.EventId)
 
-  onProgress({ percent: 70, label: 'Sincronizando', detail: 'Comparando IDs e preparando a planilha.' })
-  const worksheetConfig = { name: activeSuspiciousSheetName, headers: suspiciousHeaders, idColumnIndex: 0 }
-  await sheets.ensureWorksheet(spreadsheetId, worksheetConfig)
-  const existingIds = await sheets.readIds(spreadsheetId, worksheetConfig)
-
-  const toAppend = rows.filter((row) => {
-    if (existingIds.has(row.EventId)) return false
-    existingIds.add(row.EventId)
-    return true
-  })
-  const skipped = rows.length - toAppend.length
-
+  onProgress({ percent: 70, label: 'Sincronizando', detail: `Substituindo o conteúdo de ${activeSuspiciousSheetName}.` })
   const sync = await appendInBatches(
     sheets,
     spreadsheetId,
     activeSuspiciousSheetName,
-    toAppend.map((row) => suspiciousHeaders.map((h) => row[h])),
+    unique.map((row) => suspiciousHeaders.map((h) => row[h])),
     onProgress,
   )
 
-  return { found: response.events.length, valid: rows.length, skipped, ...sync }
+  return { found: response.events.length, valid: rows.length, skipped: rows.length - unique.length, ...sync }
 }
 
 function buildViolationRequestBody(filters: ViolationFilters): Record<string, unknown> {
@@ -180,7 +167,7 @@ function buildViolationRequestBody(filters: ViolationFilters): Record<string, un
   }
 
   if (filters.regions.length > 0) {
-    body.regions = filters.regions
+    body.regionsList = filters.regions.map(toSacRegionValue)
   }
   if (filters.locationIds.length > 0) {
     body.locationId = filters.locationIds.map(Number)
@@ -224,6 +211,10 @@ function buildSuspiciousRequestBody(filters: SuspiciousFilters): Record<string, 
   }
 
   return body
+}
+
+function toSacRegionValue(region: string): string {
+  return region.replace(/[^\x00-\x7F]/gu, (character) => `&#${character.codePointAt(0)};`)
 }
 
 function resolveViolationTypes(types: readonly string[]): number[] {
@@ -270,6 +261,18 @@ function validateDateRange(range: { startDate: string; endDate: string }): void 
   if (daysBetween(range.startDate, range.endDate) > 90) {
     throw operationError('unexpected', 'O intervalo de busca no SAC24 não pode ultrapassar 90 dias.')
   }
+}
+
+function dedupeById<T>(rows: readonly T[], idOf: (row: T) => string): T[] {
+  const seen = new Set<string>()
+  const unique: T[] = []
+  for (const row of rows) {
+    const id = idOf(row)
+    if (seen.has(id)) continue
+    seen.add(id)
+    unique.push(row)
+  }
+  return unique
 }
 
 async function appendInBatches(

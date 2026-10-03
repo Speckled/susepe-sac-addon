@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createChromeOperationService } from './chromeOperationService'
 import type { GoogleAuthService, OperationContext } from './contracts'
-import type { ViolationFilters } from '../types/addon'
+import type { ViolationFilters, SuspiciousFilters, OperationRequest, OperationSummary } from '../types/addon'
 
 const { extraction, sheets } = vi.hoisted(() => ({
   extraction: { extractViolations: vi.fn(), extractSuspicious: vi.fn() },
-  sheets: { ensureWorksheet: vi.fn(), readIds: vi.fn(), appendRows: vi.fn() },
+  sheets: { ensureWorksheet: vi.fn(), clearDataRows: vi.fn(), appendRows: vi.fn() },
 }))
 vi.mock('./sacExtractionService', () => ({ createSacExtractionService: () => extraction }))
 vi.mock('./googleSheetsService', () => ({ createGoogleSheetsService: () => sheets }))
@@ -19,6 +19,10 @@ const context: OperationContext = {
 }
 const filters: ViolationFilters = {
   startDate: '2026-09-25', endDate: '2026-10-01', regions: [], locationIds: [], violationTypes: [], historyType: 'allViolations',
+  minDurationSeconds: null, maxDurationSeconds: null,
+}
+const suspiciousFilters: SuspiciousFilters = {
+  startDate: filters.startDate, endDate: filters.endDate, regions: [], locationIds: [], categories: [], handledStatus: null,
 }
 
 function violations(count: number) {
@@ -29,70 +33,162 @@ function violations(count: number) {
   }
 }
 
+function suspicious(count: number) {
+  return {
+    events: Array.from({ length: count }, (_, i) => ({
+      eventId: `event-${i + 1}`, offenderId: 123, category: 'jamming', score: '', details: '{}',
+      initDate: '2026-09-25 10:00:00', endDate: '2026-09-25 11:00:00', locationId: 6,
+      handleDate: null, handleDescription: '', handleStatus: '', userHandlerId: null,
+    })),
+    offenders: { '123': { name: 'Teste' } }, users: {}, locations: {},
+  }
+}
+
+function run(
+  operation: 'violations' | 'suspicious',
+  operationFilters: ViolationFilters | SuspiciousFilters,
+): Promise<OperationSummary> {
+  const request = (operation === 'violations'
+    ? { operation, filters: operationFilters as ViolationFilters }
+    : { operation, filters: operationFilters as SuspiciousFilters }) as OperationRequest
+  return createChromeOperationService(auth).execute(context, request, 'success', vi.fn())
+}
+
 describe('chromeOperationService', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     sheets.ensureWorksheet.mockResolvedValue(undefined)
-    sheets.readIds.mockResolvedValue(new Set())
+    sheets.clearDataRows.mockResolvedValue(undefined)
     sheets.appendRows.mockImplementation(async (_id, _name, rows: string[][]) => rows.length)
   })
 
-  it('retoma os 14.096 registros pendentes e não duplica os 36.000 já gravados', async () => {
-    extraction.extractViolations.mockResolvedValue(violations(50096))
-    const stored = new Set(Array.from({ length: 36000 }, (_, i) => String(i + 1)))
-    sheets.readIds.mockImplementation(async () => new Set(stored))
-    sheets.appendRows.mockImplementation(async (_id, _name, rows: string[][]) => {
-      for (const row of rows) stored.add(row[0])
-      return rows.length
-    })
-    const service = createChromeOperationService(auth)
-    const progress = vi.fn()
-    expect(await service.execute(context, { operation: 'violations', filters }, 'success', progress)).toEqual({
-      found: 50096, valid: 50096, skipped: 36000, appended: 14096, failed: 0,
-    })
-    expect(sheets.appendRows).toHaveBeenCalledTimes(29)
-    expect(sheets.ensureWorksheet).toHaveBeenCalledWith('sheet-1', expect.objectContaining({ name: 'Violações' }))
-    expect(sheets.readIds).toHaveBeenCalledWith('sheet-1', expect.objectContaining({ name: 'Violações' }))
-    expect(sheets.appendRows.mock.calls.every((call) => call[1] === 'Violações')).toBe(true)
-    expect(stored.size).toBe(50096)
+  it('limpa somente a aba Violações antes de consultar o SAC24', async () => {
+    extraction.extractViolations.mockResolvedValue(violations(3))
 
-    sheets.appendRows.mockClear()
-    expect(await service.execute(context, { operation: 'violations', filters }, 'success', progress)).toEqual({
-      found: 50096, valid: 50096, skipped: 50096, appended: 0, failed: 0,
-    })
-    expect(sheets.appendRows).not.toHaveBeenCalled()
+    await run('violations', filters)
+
+    expect(sheets.ensureWorksheet).toHaveBeenCalledWith('sheet-1', expect.objectContaining({ name: 'Violações' }))
+    expect(sheets.clearDataRows).toHaveBeenCalledTimes(1)
+    expect(sheets.clearDataRows).toHaveBeenCalledWith('sheet-1', ['Violações'])
+    expect(sheets.clearDataRows.mock.invocationCallOrder[0])
+      .toBeLessThan(extraction.extractViolations.mock.invocationCallOrder[0])
+    expect(sheets.clearDataRows.mock.invocationCallOrder[0])
+      .toBeLessThan(sheets.appendRows.mock.invocationCallOrder[0])
+    expect(sheets.appendRows.mock.calls.every((call) => call[1] === 'Violações')).toBe(true)
   })
 
-  it('interrompe lotes após falha e preserva a causa e o total já gravado', async () => {
-    extraction.extractViolations.mockResolvedValue(violations(1500))
-    sheets.appendRows.mockResolvedValueOnce(500).mockRejectedValueOnce(new Error('Quota exceeded'))
-    const summary = await createChromeOperationService(auth).execute(context, { operation: 'violations', filters }, 'success', vi.fn())
-    expect(summary).toMatchObject({ appended: 500, failed: 1000, error: expect.stringContaining('Quota exceeded') })
-    expect(sheets.appendRows).toHaveBeenCalledTimes(2)
+  it('limpa somente a aba Jammers antes de consultar o SAC24', async () => {
+    extraction.extractSuspicious.mockResolvedValue(suspicious(3))
+
+    await run('suspicious', suspiciousFilters)
+
+    expect(sheets.ensureWorksheet).toHaveBeenCalledWith('sheet-1', expect.objectContaining({ name: 'Jammers' }))
+    expect(sheets.clearDataRows).toHaveBeenCalledTimes(1)
+    expect(sheets.clearDataRows).toHaveBeenCalledWith('sheet-1', ['Jammers'])
+    expect(sheets.clearDataRows.mock.invocationCallOrder[0])
+      .toBeLessThan(extraction.extractSuspicious.mock.invocationCallOrder[0])
+    expect(sheets.appendRows.mock.calls.every((call) => call[1] === 'Jammers')).toBe(true)
+  })
+
+  it('substitui o conteúdo anterior em vez de comparar com os registros gravados', async () => {
+    extraction.extractViolations.mockResolvedValue(violations(5))
+
+    expect(await run('violations', filters)).toEqual({
+      found: 5, valid: 5, skipped: 0, appended: 5, failed: 0,
+    })
+    expect(sheets.appendRows).toHaveBeenCalledTimes(1)
+
+    sheets.appendRows.mockClear()
+    expect(await run('violations', filters)).toEqual({
+      found: 5, valid: 5, skipped: 0, appended: 5, failed: 0,
+    })
+    expect(sheets.appendRows).toHaveBeenCalledTimes(1)
+  })
+
+  it('mantém o agrupamento em lotes de 500 registros', async () => {
+    extraction.extractViolations.mockResolvedValue(violations(1200))
+
+    expect(await run('violations', filters)).toMatchObject({ appended: 1200, failed: 0 })
+    expect(sheets.appendRows.mock.calls.map((call) => call[2].length)).toEqual([500, 500, 200])
+  })
+
+  it('não deixa dados antigos quando a extração retorna zero registros', async () => {
+    extraction.extractViolations.mockResolvedValue(violations(0))
+
+    expect(await run('violations', filters)).toEqual({
+      found: 0, valid: 0, skipped: 0, appended: 0, failed: 0,
+    })
+    expect(sheets.clearDataRows).toHaveBeenCalledWith('sheet-1', ['Violações'])
+    expect(sheets.appendRows).not.toHaveBeenCalled()
   })
 
   it('elimina IDs repetidos no próprio resultado', async () => {
     const result = violations(1)
     result.rows.push(result.rows[0])
     extraction.extractViolations.mockResolvedValue(result)
-    expect(await createChromeOperationService(auth).execute(context, { operation: 'violations', filters }, 'success', vi.fn())).toEqual({
+
+    expect(await run('violations', filters)).toEqual({
       found: 2, valid: 2, skipped: 1, appended: 1, failed: 0,
     })
+    expect(sheets.appendRows).toHaveBeenCalledTimes(1)
+  })
+
+  it('interrompe lotes após falha e preserva a causa e o total já gravado', async () => {
+    extraction.extractViolations.mockResolvedValue(violations(1500))
+    sheets.appendRows.mockResolvedValueOnce(500).mockRejectedValueOnce(new Error('Quota exceeded'))
+
+    const summary = await run('violations', filters)
+
+    expect(summary).toMatchObject({ appended: 500, failed: 1000, error: expect.stringContaining('Quota exceeded') })
+    expect(sheets.appendRows).toHaveBeenCalledTimes(2)
+  })
+
+  it('interrompe antes de consultar o SAC24 quando a limpeza falha', async () => {
+    sheets.clearDataRows.mockRejectedValue(new Error('Permission denied'))
+
+    await expect(run('violations', filters)).rejects.toThrow('Permission denied')
+    expect(extraction.extractViolations).not.toHaveBeenCalled()
+    expect(sheets.appendRows).not.toHaveBeenCalled()
+  })
+
+  it('não grava quando a consulta ao SAC24 falha depois da limpeza', async () => {
+    extraction.extractViolations.mockRejectedValue(new Error('Sessão do SAC24 expirada.'))
+
+    await expect(run('violations', filters)).rejects.toThrow('Sessão do SAC24 expirada.')
+    expect(sheets.clearDataRows).toHaveBeenCalledWith('sheet-1', ['Violações'])
+    expect(sheets.appendRows).not.toHaveBeenCalled()
+  })
+
+  it('envia regionsList com os valores de região codificados para o SAC24', async () => {
+    extraction.extractViolations.mockResolvedValue(violations(1))
+
+    await run('violations', { ...filters, regions: ['10ª Região', '8ª Região'] })
+
+    expect(extraction.extractViolations.mock.calls[0][0]).toMatchObject({
+      regionsList: ['10&#170; Regi&#227;o', '8&#170; Regi&#227;o'],
+    })
+    expect(extraction.extractViolations.mock.calls[0][0]).not.toHaveProperty('regions')
+  })
+
+  it('omite regionsList quando nenhuma região é selecionada', async () => {
+    extraction.extractViolations.mockResolvedValue(violations(1))
+
+    await run('violations', filters)
+
+    expect(extraction.extractViolations.mock.calls[0][0]).not.toHaveProperty('regionsList')
   })
 
   it.each([false, true, null])('extrai jammers com status %s e completa o estabelecimento pelo catálogo', async (handledStatus) => {
-    extraction.extractSuspicious.mockResolvedValue({
-      events: [{
-        eventId: 'event-1', offenderId: 123, category: 'jamming', score: '', details: '{}',
-        initDate: '2026-09-25 10:00:00', endDate: '2026-09-25 11:00:00', locationId: 6,
-        handleDate: null, handleDescription: '', handleStatus: '', userHandlerId: null,
-      }],
-      offenders: { '123': { name: 'Teste' } }, users: {}, locations: {},
+    extraction.extractSuspicious.mockResolvedValue(suspicious(1))
+
+    const summary = await run('suspicious', {
+      ...suspiciousFilters,
+      regions: ['10ª Região'],
+      locationIds: ['6'],
+      categories: ['jamming'],
+      handledStatus,
     })
-    const summary = await createChromeOperationService(auth).execute(context, {
-      operation: 'suspicious',
-      filters: { startDate: filters.startDate, endDate: filters.endDate, regions: ['10ª Região'], locationIds: ['6'], categories: ['jamming'], handledStatus },
-    }, 'success', vi.fn())
+
     expect(summary).toEqual({ found: 1, valid: 1, skipped: 0, appended: 1, failed: 0 })
     const body = extraction.extractSuspicious.mock.calls[0][0]
     expect(body).toMatchObject({
@@ -102,11 +198,19 @@ describe('chromeOperationService', () => {
     if (handledStatus === null) expect(body).not.toHaveProperty('strangerThingsHandledEvents')
     else expect(body.strangerThingsHandledEvents).toBe(handledStatus)
     const row = sheets.appendRows.mock.calls[0][2][0]
-    expect(sheets.ensureWorksheet).toHaveBeenCalledWith('sheet-1', expect.objectContaining({ name: 'Jammers' }))
-    expect(sheets.readIds).toHaveBeenCalledWith('sheet-1', expect.objectContaining({ name: 'Jammers' }))
     expect(sheets.appendRows).toHaveBeenCalledWith('sheet-1', 'Jammers', expect.any(Array))
     expect(row[0]).toBe('event-1')
     expect(row[5]).toBe('10ª Região - IPME 10')
     expect(row[6]).toBe('10ª Região')
+  })
+
+  it('mantém regions sem codificação na extração de jammers', async () => {
+    extraction.extractSuspicious.mockResolvedValue(suspicious(1))
+
+    await run('suspicious', { ...suspiciousFilters, regions: ['10ª Região'] })
+
+    const body = extraction.extractSuspicious.mock.calls[0][0]
+    expect(body.regions).toEqual(['10ª Região'])
+    expect(body).not.toHaveProperty('regionsList')
   })
 })
