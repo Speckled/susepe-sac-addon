@@ -28,35 +28,104 @@ describe('googleSheetsService', () => {
     }
   }
 
-  it('lê IDs existentes ignorando o cabeçalho', async () => {
+  function metadata(sheets: Array<{ title: string; rowCount?: number; columnCount?: number }>) {
+    return {
+      spreadsheetId: 'sheet-1',
+      properties: { title: 'sac-addon-sheet' },
+      sheets: sheets.map((sheet, index) => ({
+        properties: {
+          sheetId: index,
+          title: sheet.title,
+          gridProperties: { rowCount: sheet.rowCount ?? 1000, columnCount: sheet.columnCount ?? 26 },
+        },
+      })),
+    }
+  }
+
+  function batchClearCalls(client: { request: ReturnType<typeof vi.fn> }) {
+    return client.request.mock.calls.filter(([path]) => String(path).includes(':batchClear'))
+  }
+
+  function clientWith(sheets: Array<{ title: string; rowCount?: number; columnCount?: number }>) {
     const client = fakeClient()
-    client.request.mockResolvedValueOnce({ values: [['id', '123', '456']] })
+    client.request.mockResolvedValueOnce(metadata(sheets)).mockResolvedValue({})
+    return client
+  }
+
+  it('limpa as linhas de dados das abas solicitadas preservando o cabeçalho', async () => {
+    const client = clientWith([{ title: 'Violações' }, { title: 'Jammers' }])
     const sheets = createGoogleSheetsService(client)
 
-    const ids = await sheets.readIds('sheet-1', {
-      name: 'Jammers',
-      headers: ['ViolationId'],
-      idColumnIndex: 0,
-    })
+    await sheets.clearDataRows('sheet-1', ['Violações', 'Jammers'])
 
-    expect(ids).toEqual(new Set(['123', '456']))
-    expect(client.request).toHaveBeenCalledWith(
-      expect.stringContaining(encodeURIComponent("'Jammers'!A:A")),
-    )
+    const calls = batchClearCalls(client)
+    expect(calls).toHaveLength(1)
+    expect(calls[0][0]).toBe('https://sheets.googleapis.com/v4/spreadsheets/sheet-1/values:batchClear')
+    expect(JSON.parse(calls[0][1].body)).toEqual({
+      ranges: ["'Violações'!A2:Z1000", "'Jammers'!A2:Z1000"],
+    })
   })
 
-  it('retorna conjunto vazio quando a coluna não possui dados', async () => {
-    const client = fakeClient()
-    client.request.mockResolvedValueOnce({ values: [] })
+  it('usa limpeza somente de valores sem alterar estrutura ou formatação', async () => {
+    const client = clientWith([{ title: 'Violações' }])
     const sheets = createGoogleSheetsService(client)
 
-    const ids = await sheets.readIds('sheet-1', {
-      name: 'Jammers',
-      headers: ['ViolationId'],
-      idColumnIndex: 0,
-    })
+    await sheets.clearDataRows('sheet-1', ['Violações'])
 
-    expect(ids).toEqual(new Set())
+    const urls = client.request.mock.calls.map(([path]) => String(path))
+    expect(urls.some((url) => url.includes(':batchUpdate'))).toBe(false)
+    expect(urls).toEqual([
+      expect.stringContaining('/v4/spreadsheets/sheet-1?fields='),
+      'https://sheets.googleapis.com/v4/spreadsheets/sheet-1/values:batchClear',
+    ])
+    expect(batchClearCalls(client)[0][1]).toMatchObject({ method: 'POST' })
+  })
+
+  it('cobre todas as colunas da grade, inclusive além da letra Z', async () => {
+    const client = clientWith([{ title: 'Violações', columnCount: 30, rowCount: 12 }])
+    const sheets = createGoogleSheetsService(client)
+
+    await sheets.clearDataRows('sheet-1', ['Violações'])
+
+    expect(JSON.parse(batchClearCalls(client)[0][1].body)).toEqual({ ranges: ["'Violações'!A2:AD12"] })
+  })
+
+  it('limpa somente a aba solicitada e ignora as demais abas da planilha', async () => {
+    const client = clientWith([
+      { title: 'Violações' }, { title: 'Jammers' }, { title: 'Resolução' }, { title: 'Pessoal' },
+    ])
+    const sheets = createGoogleSheetsService(client)
+
+    await sheets.clearDataRows('sheet-1', ['Jammers'])
+
+    expect(JSON.parse(batchClearCalls(client)[0][1].body)).toEqual({ ranges: ["'Jammers'!A2:Z1000"] })
+  })
+
+  it('relata as abas ausentes antes de limpar qualquer conteúdo', async () => {
+    const client = clientWith([{ title: 'Violações' }])
+    const sheets = createGoogleSheetsService(client)
+
+    await expect(sheets.clearDataRows('sheet-1', ['Violações', 'Jammers'])).rejects.toThrow(/"Jammers"/)
+    expect(batchClearCalls(client)).toHaveLength(0)
+  })
+
+  it('ignora grades que contêm apenas o cabeçalho', async () => {
+    const client = clientWith([{ title: 'Violações', rowCount: 1 }])
+    const sheets = createGoogleSheetsService(client)
+
+    await sheets.clearDataRows('sheet-1', ['Violações'])
+
+    expect(batchClearCalls(client)).toHaveLength(0)
+  })
+
+  it('propaga erros da API de planilhas', async () => {
+    const client = fakeClient()
+    client.request
+      .mockResolvedValueOnce(metadata([{ title: 'Violações' }]))
+      .mockRejectedValueOnce(new Error('Permission denied'))
+    const sheets = createGoogleSheetsService(client)
+
+    await expect(sheets.clearDataRows('sheet-1', ['Violações'])).rejects.toThrow('Permission denied')
   })
 
   it('adiciona aba inexistente e grava cabeçalhos', async () => {
@@ -93,7 +162,7 @@ describe('googleSheetsService', () => {
 
     expect(await sheets.appendRows('sheet-1', 'Jammers', [['123', 'Open']])).toBe(1)
     expect(client.request).toHaveBeenCalledWith(
-      `https://sheets.googleapis.com/v4/spreadsheets/sheet-1/values/${encodeURIComponent("'Jammers'")}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      `https://sheets.googleapis.com/v4/spreadsheets/sheet-1/values/${encodeURIComponent("'Jammers'")}:append?valueInputOption=RAW`,
       expect.objectContaining({ method: 'POST' }),
     )
   })
@@ -132,18 +201,13 @@ describe('googleSheetsService', () => {
     expect(urls.some((url) => url.includes(encodeURIComponent("'Violações'!A1:B1")))).toBe(true)
   })
 
-  it('cita o título de aba com acentos no append e na leitura de ids', async () => {
+  it('cita o título de aba com acentos no append', async () => {
     const client = fakeClient()
-    client.request.mockResolvedValueOnce({ values: [['id', '123']] })
-    const sheets = createGoogleSheetsService(client)
-    await sheets.readIds('sheet-1', { name: 'Violações', headers: ['ViolationId'], idColumnIndex: 0 })
-    expect(client.request).toHaveBeenCalledWith(
-      expect.stringContaining(encodeURIComponent("'Violações'!A:A")),
-    )
-
-    client.request.mockReset()
     client.request.mockResolvedValueOnce({ updates: { updatedRows: 1 } })
+    const sheets = createGoogleSheetsService(client)
+
     await sheets.appendRows('sheet-1', 'Violações', [['123']])
+
     expect(client.request).toHaveBeenCalledWith(
       expect.stringContaining(`${encodeURIComponent("'Violações'")}:append`),
       expect.objectContaining({ method: 'POST' }),

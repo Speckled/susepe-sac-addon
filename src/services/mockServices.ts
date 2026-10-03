@@ -7,7 +7,7 @@ const progressSteps: OperationProgress[] = [
   { percent: 18, label: 'Preparando', detail: 'Validando acesso e parâmetros da operação.' },
   { percent: 42, label: 'Extraindo', detail: 'Lendo os registros da sessão SAC24.' },
   { percent: 68, label: 'Normalizando', detail: 'Validando e organizando os dados encontrados.' },
-  { percent: 88, label: 'Sincronizando', detail: 'Comparando IDs e preparando a planilha.' },
+  { percent: 88, label: 'Sincronizando', detail: 'Substituindo o conteúdo da aba.' },
 ]
 
 const scenarioResults: Record<Exclude<MockScenario, 'session-expired'>, OperationSummary> = {
@@ -67,6 +67,9 @@ export function createMockServices(stepDelay = 260): AddonServices {
           name: 'sac-addon-sheet',
           error: null,
         }
+      },
+      async clear(_spreadsheetId: string): Promise<void> {
+        await pause(stepDelay)
       },
     },
     operation: {

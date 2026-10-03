@@ -118,5 +118,9 @@ export function createChromeSpreadsheetService(auth: GoogleAuthService): Spreads
         return { status: 'error', id: null, name: SPREADSHEET_NAME, error: message }
       }
     },
+
+    async clear(spreadsheetId: string): Promise<void> {
+      await sheets.clearDataRows(spreadsheetId, ACTIVE_WORKSHEETS.map((worksheet) => worksheet.name))
+    },
   }
 }

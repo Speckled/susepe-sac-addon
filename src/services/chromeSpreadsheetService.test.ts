@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { suspiciousHeaders, violationHeaders } from '../types/addon'
 import { createChromeSpreadsheetService } from './chromeSpreadsheetService'
 
-type SheetState = { sheetId: number; title: string; headers?: string[] }
+type SheetState = { sheetId: number; title: string; headers?: string[]; rowCount?: number; columnCount?: number }
 type AddSheetRequest = { addSheet: { properties: { title: string } } }
 
 function createFakeAuth() {
@@ -30,7 +30,11 @@ function metadataResponse(sheets: SheetState[]): object {
     spreadsheetId: 'spreadsheet-id',
     properties: { title: 'sac-addon-sheet' },
     sheets: sheets.map((sheet) => ({
-      properties: { sheetId: sheet.sheetId, title: sheet.title, gridProperties: { rowCount: 1000, columnCount: 26 } },
+      properties: {
+        sheetId: sheet.sheetId,
+        title: sheet.title,
+        gridProperties: { rowCount: sheet.rowCount ?? 1000, columnCount: sheet.columnCount ?? 26 },
+      },
     })),
   }
 }
@@ -41,6 +45,7 @@ function createStatefulFetch(initial: SheetState[]) {
   const batchCalls: AddSheetRequest[][] = []
   const createBodies: Array<{ sheets: Array<{ properties: { title: string } }> }> = []
   const headerWrites: Array<{ title: string; headers: string[] }> = []
+  const batchClears: string[][] = []
 
   const fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
     const urlString = String(url)
@@ -58,6 +63,11 @@ function createStatefulFetch(initial: SheetState[]) {
         headers: [],
       })))
       return createResponse({ spreadsheetId: 'new-id', properties: { title: 'sac-addon-sheet' } })
+    }
+
+    if (urlString.includes(':batchClear')) {
+      batchClears.push((JSON.parse(String(init?.body)) as { ranges: string[] }).ranges)
+      return createResponse({})
     }
 
     if (urlString.includes(':batchUpdate')) {
@@ -91,6 +101,7 @@ function createStatefulFetch(initial: SheetState[]) {
     batchCalls,
     createBodies,
     headerWrites,
+    batchClears,
     getSheets: () => sheets.map((sheet) => ({ ...sheet, headers: [...(sheet.headers ?? [])] })),
   }
 }
@@ -232,5 +243,56 @@ describe('chromeSpreadsheetService', () => {
       { title: 'Jammers', headers: [...suspiciousHeaders] },
     ])
     expect(storage.set).toHaveBeenCalledWith({ sacAddonSheetId: 'new-id' })
+  })
+
+  it('limpa somente as duas abas ativas, sem tocar nas demais', async () => {
+    stubChromeStorage('spreadsheet-id')
+    const mock = createStatefulFetch([
+      { sheetId: 0, title: 'Violations', headers: ['Legado'] },
+      { sheetId: 1, title: 'Resolução', headers: ['Histórico'] },
+      ...activeSheets().map((sheet, index) => ({ ...sheet, sheetId: index + 2 })),
+    ])
+    vi.stubGlobal('fetch', mock.fetch)
+
+    await createChromeSpreadsheetService(createFakeAuth()).clear('spreadsheet-id')
+
+    expect(mock.batchClears).toEqual([["'Violações'!A2:Z1000", "'Jammers'!A2:Z1000"]])
+    expect(mock.batchCalls).toHaveLength(0)
+    expect(mock.createBodies).toHaveLength(0)
+    expect(mock.getSheets().map((sheet) => sheet.title)).toEqual(['Violations', 'Resolução', 'Violações', 'Jammers'])
+    expect(mock.getSheets().map((sheet) => sheet.sheetId)).toEqual([0, 1, 2, 3])
+  })
+
+  it('preserva cabeçalhos e formatação ao limpar as linhas de dados', async () => {
+    stubChromeStorage('spreadsheet-id')
+    const mock = createStatefulFetch(activeSheets().map((sheet, index) => ({ ...sheet, sheetId: index })))
+    vi.stubGlobal('fetch', mock.fetch)
+
+    await createChromeSpreadsheetService(createFakeAuth()).clear('spreadsheet-id')
+
+    expect(mock.batchClears[0]).toEqual(["'Violações'!A2:Z1000", "'Jammers'!A2:Z1000"])
+    expect(mock.headerWrites).toHaveLength(0)
+  })
+
+  it('cobre colunas além do esquema e além da letra Z', async () => {
+    stubChromeStorage('spreadsheet-id')
+    const mock = createStatefulFetch([
+      { sheetId: 0, title: 'Violações', headers: [...violationHeaders], columnCount: 30 },
+      { sheetId: 1, title: 'Jammers', headers: [...suspiciousHeaders], columnCount: 30 },
+    ])
+    vi.stubGlobal('fetch', mock.fetch)
+
+    await createChromeSpreadsheetService(createFakeAuth()).clear('spreadsheet-id')
+
+    expect(mock.batchClears).toEqual([["'Violações'!A2:AD1000", "'Jammers'!A2:AD1000"]])
+  })
+
+  it('não executa limpeza quando falta uma das abas ativas', async () => {
+    stubChromeStorage('spreadsheet-id')
+    const mock = createStatefulFetch([{ sheetId: 0, title: 'Violações', headers: [...violationHeaders] }])
+    vi.stubGlobal('fetch', mock.fetch)
+
+    await expect(createChromeSpreadsheetService(createFakeAuth()).clear('spreadsheet-id')).rejects.toThrow(/"Jammers"/)
+    expect(mock.batchClears).toHaveLength(0)
   })
 })

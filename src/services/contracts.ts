@@ -22,6 +22,7 @@ export interface SacSessionService {
 
 export interface SpreadsheetService {
   connect(account: Readonly<AccountState>): Promise<SpreadsheetState>
+  clear(spreadsheetId: string): Promise<void>
 }
 
 export interface OperationContext {

@@ -24,6 +24,7 @@ function createServices(): AddonServices {
         name: 'sac-addon-sheet',
         error: null,
       }),
+      clear: vi.fn().mockResolvedValue(undefined),
     },
     operation: {
       execute: vi.fn().mockImplementation(async (_context, _request, _scenario, onProgress) => {

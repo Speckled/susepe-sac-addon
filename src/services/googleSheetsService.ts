@@ -116,18 +116,26 @@ export function createGoogleSheetsService(client: { request: <T>(path: string, o
     }
   }
 
-  async function readIds(spreadsheetId: string, config: WorksheetConfig): Promise<Set<string>> {
-    const range = a1Range(config.name, 'A:A')
-    const result = await client.request<{ values?: string[][] }>(
-      `${SHEETS_SPREADSHEETS_URL}/${spreadsheetId}/values/${encodeURIComponent(range)}?majorDimension=COLUMNS`,
-    )
-    const column = result.values?.[0] ?? []
-    const ids = new Set<string>()
-    for (let i = 1; i < column.length; i++) {
-      const value = column[i]
-      if (value) ids.add(String(value).trim())
+  async function clearDataRows(spreadsheetId: string, worksheetNames: readonly string[]): Promise<void> {
+    const metadata = await getMetadata(spreadsheetId)
+    const found = worksheetNames.map((name) => metadata.sheets.find((sheet) => sheet.properties.title === name)?.properties)
+    const missing = worksheetNames.filter((_, i) => !found[i])
+    if (missing.length > 0) {
+      throw new Error(
+        `A planilha não possui a${missing.length > 1 ? 's abas' : ' aba'} ${missing.map((name) => `"${name}"`).join(', ')}.`,
+      )
     }
-    return ids
+
+    const ranges = found
+      .filter((p) => p && p.gridProperties.rowCount > 1)
+      .map((p) => a1Range(p!.title, `A2:${columnLetter(p!.gridProperties.columnCount - 1)}${p!.gridProperties.rowCount}`))
+    if (ranges.length === 0) return
+
+    await client.request(`${SHEETS_SPREADSHEETS_URL}/${spreadsheetId}/values:batchClear`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ranges }),
+    })
   }
 
   async function readRows(spreadsheetId: string, worksheetName: string): Promise<string[][]> {
@@ -148,7 +156,7 @@ export function createGoogleSheetsService(client: { request: <T>(path: string, o
   async function appendRows(spreadsheetId: string, worksheetName: string, rows: string[][]): Promise<number> {
     if (rows.length === 0) return 0
     const result = await client.request<{ updates?: { updatedRows: number } }>(
-      `${SHEETS_SPREADSHEETS_URL}/${spreadsheetId}/values/${encodeURIComponent(a1Quote(worksheetName))}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      `${SHEETS_SPREADSHEETS_URL}/${spreadsheetId}/values/${encodeURIComponent(a1Quote(worksheetName))}:append?valueInputOption=RAW`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -158,8 +166,8 @@ export function createGoogleSheetsService(client: { request: <T>(path: string, o
     return result.updates?.updatedRows ?? rows.length
   }
 
-    return { getMetadata, createSpreadsheet, batchUpdate, ensureWorksheet, readIds, readRows, updateValues, appendRows }
-  }
+  return { getMetadata, createSpreadsheet, batchUpdate, ensureWorksheet, clearDataRows, readRows, updateValues, appendRows }
+}
 
 export type GoogleSheetsService = ReturnType<typeof createGoogleSheetsService>
 
