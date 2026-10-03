@@ -51,6 +51,9 @@ describe('chromeOperationService', () => {
       found: 50096, valid: 50096, skipped: 36000, appended: 14096, failed: 0,
     })
     expect(sheets.appendRows).toHaveBeenCalledTimes(29)
+    expect(sheets.ensureWorksheet).toHaveBeenCalledWith('sheet-1', expect.objectContaining({ name: 'Violações' }))
+    expect(sheets.readIds).toHaveBeenCalledWith('sheet-1', expect.objectContaining({ name: 'Violações' }))
+    expect(sheets.appendRows.mock.calls.every((call) => call[1] === 'Violações')).toBe(true)
     expect(stored.size).toBe(50096)
 
     sheets.appendRows.mockClear()
@@ -99,6 +102,9 @@ describe('chromeOperationService', () => {
     if (handledStatus === null) expect(body).not.toHaveProperty('strangerThingsHandledEvents')
     else expect(body.strangerThingsHandledEvents).toBe(handledStatus)
     const row = sheets.appendRows.mock.calls[0][2][0]
+    expect(sheets.ensureWorksheet).toHaveBeenCalledWith('sheet-1', expect.objectContaining({ name: 'Jammers' }))
+    expect(sheets.readIds).toHaveBeenCalledWith('sheet-1', expect.objectContaining({ name: 'Jammers' }))
+    expect(sheets.appendRows).toHaveBeenCalledWith('sheet-1', 'Jammers', expect.any(Array))
     expect(row[0]).toBe('event-1')
     expect(row[5]).toBe('10ª Região - IPME 10')
     expect(row[6]).toBe('10ª Região')

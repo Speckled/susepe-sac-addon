@@ -26,8 +26,7 @@ function updateAction(event: Event) {
       </select>
     </label>
     <p class="hint">
-      Copie as linhas desejadas de <strong>Violations</strong> para a aba
-      <strong>Violations Resolution</strong>, preencha as colunas
+      Na aba <strong>Violações</strong>, preencha diretamente as colunas
       <strong>Justification</strong> e <strong>Description</strong> e execute.
     </p>
   </div>
