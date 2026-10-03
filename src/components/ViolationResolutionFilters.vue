@@ -27,7 +27,7 @@ function updateAction(event: Event) {
     </label>
     <p class="hint">
       Na aba <strong>Violações</strong>, preencha diretamente as colunas
-      <strong>Justification</strong> e <strong>Description</strong> e execute.
+      <strong>Solução</strong> e <strong>Descrição</strong> e execute.
     </p>
   </div>
 </template>

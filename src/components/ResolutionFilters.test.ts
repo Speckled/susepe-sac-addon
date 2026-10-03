@@ -10,13 +10,13 @@ describe('resolution instructions', () => {
     })
 
     expect(wrapper.text()).toContain('Na aba Violações, preencha diretamente as colunas')
-    expect(wrapper.text()).toContain('Justification e Description')
+    expect(wrapper.text()).toContain('Solução e Descrição')
   })
 
   it('orienta a edição direta da aba Jammers', () => {
     const wrapper = mount(SuspiciousResolutionFilters)
 
-    expect(wrapper.text()).toContain('Na aba Jammers, defina diretamente a coluna HandleStatus')
-    expect(wrapper.text()).toContain('HandleDescription')
+    expect(wrapper.text()).toContain('Na aba Jammers, selecione a Procedência')
+    expect(wrapper.text()).toContain('preencha a Justificativa')
   })
 })

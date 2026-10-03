@@ -5,6 +5,7 @@ import type {
   ViolationResolutionAction,
   ViolationTypeValue,
 } from '../types/addon'
+import type { SuspiciousHandleStatus } from '../types/sac'
 
 export interface SelectOption<T> {
   value: T
@@ -217,3 +218,27 @@ export const violationDurationOptions: readonly SelectOption<number | null>[] = 
   { value: 172800, label: '48 horas' },
 ]
 
+export const violationSolutionOptions = [
+  'Em análise',
+  'Não procedente',
+  'Não procedente Resolução 412',
+  'Procedente',
+  'Efeito reflexão',
+] as const
+
+export type ViolationSolutionOption = (typeof violationSolutionOptions)[number]
+
+export const SUSPICIOUS_STATUS_DEFINITIONS = [
+  { label: 'Não procedente', status: 'UNSUBSTANTIATED' },
+  { label: 'Procedente', status: 'SUBSTANTIATED' },
+  { label: 'Inconclusiva', status: 'INCONCLUSIVE' },
+] as const satisfies readonly { label: string; status: SuspiciousHandleStatus }[]
+
+export type SuspiciousProcedenciaOption = (typeof SUSPICIOUS_STATUS_DEFINITIONS)[number]['label']
+
+export const suspiciousProcedenciaOptions: readonly SuspiciousProcedenciaOption[] =
+  SUSPICIOUS_STATUS_DEFINITIONS.map(({ label }) => label)
+
+export const suspiciousStatusByLabel: ReadonlyMap<string, SuspiciousHandleStatus> = new Map(
+  SUSPICIOUS_STATUS_DEFINITIONS.map((def) => [def.label, def.status]),
+)

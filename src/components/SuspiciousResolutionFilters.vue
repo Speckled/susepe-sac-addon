@@ -1,10 +1,9 @@
 <template>
   <div class="resolution-note">
     <p>
-      Na aba <strong>Jammers</strong>, defina diretamente a coluna
-      <strong>HandleStatus</strong> como <strong>SUBSTANTIATED</strong>,
-      <strong>UNSUBSTANTIATED</strong> ou <strong>INCONCLUSIVE</strong>, preencha a
-      <strong>HandleDescription</strong> e execute.
+      Na aba <strong>Jammers</strong>, selecione a
+      <strong>Procedência</strong>, preencha a
+      <strong>Justificativa</strong> e execute.
     </p>
   </div>
 </template>
