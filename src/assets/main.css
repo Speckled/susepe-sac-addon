@@ -1,0 +1,89 @@
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Manrope:wght@400;600;700;800&family=Source+Serif+4:opsz,wght@8..60,700;8..60,800&display=swap');
+
+:root {
+  color: #182a37;
+  font-family: 'Manrope', Arial, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --font-body: 'Segoe UI', Arial, sans-serif;
+  --font-display: Georgia, 'Times New Roman', serif;
+  --font-mono: 'Cascadia Mono', Consolas, monospace;
+  --canvas: #f2f1ec;
+  --paper: #fffefa;
+  --navy: #102a3b;
+  --blue: #126182;
+  --signal: #e1b73f;
+  --ink: #182a37;
+  --ink-muted: #697781;
+  --ink-inverse: #f8fbfc;
+  --line: #d8dee1;
+  --line-strong: #c3ccd0;
+  --radius: 10px;
+  --shadow-small: 0 2px 8px rgba(16, 42, 59, 0.05);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  min-width: 320px;
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  min-height: 100vh;
+}
+
+button,
+select,
+input {
+  font-family: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+summary:focus-visible {
+  outline: 2px solid #1f7598;
+  outline-offset: 2px;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.primary-button {
+  padding: 10px 13px;
+  color: var(--navy);
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: var(--signal);
+  border: 0;
+  border-radius: 7px;
+}
+
+@media (min-width: 520px) {
+  .workspace {
+    max-width: 520px;
+    width: 100%;
+    margin: 0 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

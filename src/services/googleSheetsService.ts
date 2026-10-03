@@ -1,0 +1,132 @@
+import { createGoogleApiClient } from './googleApi'
+
+const SHEETS_SPREADSHEETS_URL = 'https://sheets.googleapis.com/v4/spreadsheets'
+
+export interface WorksheetConfig {
+  name: string
+  headers: readonly string[]
+  idColumnIndex: number
+}
+
+export interface SpreadsheetMetadata {
+  spreadsheetId: string
+  properties: { title: string }
+  sheets: Array<{
+    properties: {
+      sheetId: number
+      title: string
+      gridProperties: { rowCount: number; columnCount: number }
+    }
+  }>
+}
+
+export function createGoogleSheetsService(client: { request: <T>(path: string, options?: RequestInit) => Promise<T> }) {
+  async function getMetadata(spreadsheetId: string): Promise<SpreadsheetMetadata> {
+    return client.request<SpreadsheetMetadata>(
+      `${SHEETS_SPREADSHEETS_URL}/${spreadsheetId}?fields=${encodeURIComponent('properties(title),sheets(properties(sheetId,title,gridProperties))')}`,
+    )
+  }
+
+  async function ensureWorksheet(spreadsheetId: string, config: WorksheetConfig): Promise<void> {
+    const metadata = await getMetadata(spreadsheetId)
+    const existing = metadata.sheets.find((sheet) => sheet.properties.title === config.name)
+
+    if (!existing) {
+      await client.request(`${SHEETS_SPREADSHEETS_URL}/${spreadsheetId}:batchUpdate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requests: [
+            {
+              addSheet: {
+                properties: {
+                  title: config.name,
+                  gridProperties: { rowCount: 1000, columnCount: config.headers.length },
+                },
+              },
+            },
+          ],
+        }),
+      })
+    }
+
+    const headerRange = `${config.name}!A1:${columnLetter(config.headers.length - 1)}1`
+    const headerResult = await client.request<{ values?: string[][] }>(
+      `${SHEETS_SPREADSHEETS_URL}/${spreadsheetId}/values/${encodeURIComponent(headerRange)}?majorDimension=ROWS`,
+    )
+
+    const existingHeaders = headerResult.values?.[0] ?? []
+    if (existingHeaders.length === 0) {
+      await client.request(`${SHEETS_SPREADSHEETS_URL}/${spreadsheetId}/values/${encodeURIComponent(headerRange)}?valueInputOption=RAW`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ values: [config.headers as string[]], majorDimension: 'ROWS' }),
+      })
+      return
+    }
+
+    for (let i = 0; i < config.headers.length; i++) {
+      if (existingHeaders[i] !== config.headers[i]) {
+        throw new Error(
+          `O cabeçalho da aba "${config.name}" está diferente do esperado. Ajuste manualmente ou use uma planilha nova.`,
+        )
+      }
+    }
+  }
+
+  async function readIds(spreadsheetId: string, config: WorksheetConfig): Promise<Set<string>> {
+    const range = `${config.name}!A:A`
+    const result = await client.request<{ values?: string[][] }>(
+      `${SHEETS_SPREADSHEETS_URL}/${spreadsheetId}/values/${encodeURIComponent(range)}?majorDimension=COLUMNS`,
+    )
+    const column = result.values?.[0] ?? []
+    const ids = new Set<string>()
+    for (let i = 1; i < column.length; i++) {
+      const value = column[i]
+      if (value) ids.add(String(value).trim())
+    }
+    return ids
+  }
+
+  async function readRows(spreadsheetId: string, worksheetName: string): Promise<string[][]> {
+    const result = await client.request<{ values?: string[][] }>(
+      `${SHEETS_SPREADSHEETS_URL}/${spreadsheetId}/values/${encodeURIComponent(worksheetName)}?majorDimension=ROWS`,
+    )
+    return result.values ?? []
+  }
+
+  async function updateValues(spreadsheetId: string, range: string, values: string[][]): Promise<void> {
+    await client.request(`${SHEETS_SPREADSHEETS_URL}/${spreadsheetId}/values/${encodeURIComponent(range)}?valueInputOption=RAW`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ values, majorDimension: 'ROWS' }),
+    })
+  }
+
+  async function appendRows(spreadsheetId: string, worksheetName: string, rows: string[][]): Promise<number> {
+    if (rows.length === 0) return 0
+    const result = await client.request<{ updates?: { updatedRows: number } }>(
+      `${SHEETS_SPREADSHEETS_URL}/${spreadsheetId}/values/${encodeURIComponent(worksheetName)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ values: rows, majorDimension: 'ROWS' }),
+      },
+    )
+    return result.updates?.updatedRows ?? rows.length
+  }
+
+  return { getMetadata, ensureWorksheet, readIds, readRows, updateValues, appendRows }
+}
+
+export type GoogleSheetsService = ReturnType<typeof createGoogleSheetsService>
+
+function columnLetter(index: number): string {
+  let result = ''
+  let i = index
+  while (i >= 0) {
+    result = String.fromCharCode((i % 26) + 65) + result
+    i = Math.floor(i / 26) - 1
+  }
+  return result
+}
