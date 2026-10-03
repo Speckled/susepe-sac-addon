@@ -157,9 +157,9 @@ export const violationHeaders = [
   'DeviceStatus',
   'ViolationTypeId',
   'ViolationType',
-  'Justification',
-  'Description',
-  'ErrorMessage',
+  'Solução',
+  'Descrição',
+  'Message',
 ] as const
 
 export type ViolationHeader = (typeof violationHeaders)[number]
@@ -184,6 +184,9 @@ export const suspiciousHeaders = [
   'HandleDescription',
   'UserHandlerId',
   'UserHandlerName',
+  'Procedência',
+  'Justificativa',
+  'Message',
 ] as const
 
 export type SuspiciousHeader = (typeof suspiciousHeaders)[number]

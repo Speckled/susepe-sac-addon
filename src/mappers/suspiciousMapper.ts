@@ -34,6 +34,9 @@ export function mapSuspiciousEvents(
       HandleDescription: event.handleDescription,
       UserHandlerId: event.userHandlerId != null ? String(event.userHandlerId) : '',
       UserHandlerName: handler?.name ?? '',
+      Procedência: '',
+      Justificativa: '',
+      Message: '',
     }
   })
 }

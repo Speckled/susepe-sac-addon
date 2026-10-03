@@ -42,5 +42,8 @@ describe('suspiciousMapper', () => {
     expect(rows[0].EstablishmentName).toBe('10ª Região - IPME 10')
     expect(rows[0].UserHandlerName).toBe('Operador Teste')
     expect(rows[0].Details).toBe('{"key":"value"}')
+    expect(rows[0].Procedência).toBe('')
+    expect(rows[0].Justificativa).toBe('')
+    expect(rows[0].Message).toBe('')
   })
 })

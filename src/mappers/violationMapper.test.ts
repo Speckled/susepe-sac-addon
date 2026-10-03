@@ -29,6 +29,9 @@ describe('violationMapper', () => {
     expect(rows[0].EstablishmentName).toBe('10ª Região - IPME 10')
     expect(rows[0].Duration).toBe('01:30:00')
     expect(rows[0].ViolationType).toBe('Área de inclusão')
+    expect(rows[0].Solução).toBe('')
+    expect(rows[0].Descrição).toBe('')
+    expect(rows[0].Message).toBe('')
   })
 
   it('ignora linhas sem identificador de violação ou monitorado', () => {

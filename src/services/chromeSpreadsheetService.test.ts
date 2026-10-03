@@ -3,7 +3,7 @@ import { suspiciousHeaders, violationHeaders } from '../types/addon'
 import { createChromeSpreadsheetService } from './chromeSpreadsheetService'
 
 type SheetState = { sheetId: number; title: string; headers?: string[]; rowCount?: number; columnCount?: number }
-type AddSheetRequest = { addSheet: { properties: { title: string } } }
+type AddSheetRequest = { addSheet?: { properties: { title: string } }; setDataValidation?: unknown }
 
 function createFakeAuth() {
   return {
@@ -74,7 +74,9 @@ function createStatefulFetch(initial: SheetState[]) {
       const body = JSON.parse(String(init?.body)) as { requests: AddSheetRequest[] }
       batchCalls.push(body.requests)
       for (const request of body.requests) {
-        sheets.push({ sheetId: nextSheetId++, title: request.addSheet.properties.title, headers: [] })
+        if (request.addSheet) {
+          sheets.push({ sheetId: nextSheetId++, title: request.addSheet.properties.title, headers: [] })
+        }
       }
       return createResponse({})
     }
@@ -99,6 +101,14 @@ function createStatefulFetch(initial: SheetState[]) {
   return {
     fetch,
     batchCalls,
+    addSheetCalls: () =>
+      batchCalls
+        .map((requests) => requests.filter((r) => r.addSheet))
+        .filter((requests) => requests.length > 0),
+    dataValidationCalls: () =>
+      batchCalls
+        .map((requests) => requests.filter((r) => r.setDataValidation))
+        .filter((requests) => requests.length > 0),
     createBodies,
     headerWrites,
     batchClears,
@@ -138,6 +148,7 @@ describe('chromeSpreadsheetService', () => {
     const state = await createChromeSpreadsheetService(createFakeAuth()).connect(account)
 
     expect(state).toMatchObject({ status: 'ready', id: 'spreadsheet-id' })
+    expect(mock.fetch.mock.calls.filter(([url]) => String(url).includes('?fields=')).length).toBe(1)
     expect(mock.batchCalls).toHaveLength(0)
     expect(mock.headerWrites).toHaveLength(0)
   })
@@ -150,7 +161,8 @@ describe('chromeSpreadsheetService', () => {
     vi.stubGlobal('fetch', mock.fetch)
 
     expect((await createChromeSpreadsheetService(createFakeAuth()).connect(account)).status).toBe('ready')
-    expect(mock.batchCalls).toEqual([[{ addSheet: { properties: expect.objectContaining({ title: 'Jammers' }) } }]])
+    expect(mock.addSheetCalls()).toEqual([[{ addSheet: { properties: expect.objectContaining({ title: 'Jammers' }) } }]])
+    expect(mock.dataValidationCalls()).toHaveLength(1)
     expect(mock.headerWrites).toEqual([{ title: 'Jammers', headers: [...suspiciousHeaders] }])
   })
 
@@ -162,7 +174,8 @@ describe('chromeSpreadsheetService', () => {
     vi.stubGlobal('fetch', mock.fetch)
 
     expect((await createChromeSpreadsheetService(createFakeAuth()).connect(account)).status).toBe('ready')
-    expect(mock.batchCalls).toEqual([[{ addSheet: { properties: expect.objectContaining({ title: 'Violações' }) } }]])
+    expect(mock.addSheetCalls()).toEqual([[{ addSheet: { properties: expect.objectContaining({ title: 'Violações' }) } }]])
+    expect(mock.dataValidationCalls()).toHaveLength(1)
     expect(mock.headerWrites).toEqual([{ title: 'Violações', headers: [...violationHeaders] }])
   })
 
@@ -172,7 +185,8 @@ describe('chromeSpreadsheetService', () => {
     vi.stubGlobal('fetch', mock.fetch)
 
     expect((await createChromeSpreadsheetService(createFakeAuth()).connect(account)).status).toBe('ready')
-    expect(mock.batchCalls[0].map((request) => request.addSheet.properties.title)).toEqual(['Violações', 'Jammers'])
+    expect(mock.addSheetCalls().flat().map((request) => request.addSheet!.properties.title)).toEqual(['Violações', 'Jammers'])
+    expect(mock.dataValidationCalls()).toHaveLength(2)
     expect(mock.headerWrites).toEqual([
       { title: 'Violações', headers: [...violationHeaders] },
       { title: 'Jammers', headers: [...suspiciousHeaders] },
@@ -207,11 +221,12 @@ describe('chromeSpreadsheetService', () => {
 
     expect((await service.connect(account)).status).toBe('ready')
     expect((await service.connect(account)).status).toBe('ready')
-    expect(mock.batchCalls).toHaveLength(1)
+    expect(mock.addSheetCalls().flat()).toHaveLength(2)
+    expect(mock.dataValidationCalls()).toHaveLength(2)
     expect(mock.headerWrites).toHaveLength(2)
   })
 
-  it('mantém a validação de cabeçalhos das abas ativas existentes', async () => {
+  it('reinicializa aba com cabeçalho incorreto e mantém conexão pronta', async () => {
     stubChromeStorage('spreadsheet-id')
     const mock = createStatefulFetch([
       { sheetId: 0, title: 'Violações', headers: ['Cabeçalho incorreto'] },
@@ -221,9 +236,11 @@ describe('chromeSpreadsheetService', () => {
 
     const state = await createChromeSpreadsheetService(createFakeAuth()).connect(account)
 
-    expect(state.status).toBe('error')
-    expect(state.error).toMatch(/cabeçalho da aba "Violações"/)
-    expect(mock.batchCalls).toHaveLength(0)
+    expect(state.status).toBe('ready')
+    expect(mock.batchClears).toHaveLength(1)
+    expect(mock.batchClears[0]).toEqual(["'Violações'!A1:Z1000"])
+    expect(mock.headerWrites).toEqual([{ title: 'Violações', headers: [...violationHeaders] }])
+    expect(mock.dataValidationCalls()).toHaveLength(1)
   })
 
   it('cria arquivo com exatamente as abas ativas, inicializa cabeçalhos e armazena o id', async () => {
@@ -237,7 +254,8 @@ describe('chromeSpreadsheetService', () => {
     expect(mock.createBodies).toHaveLength(1)
     expect(mock.createBodies[0].sheets.map((sheet) => sheet.properties.title)).toEqual(['Violações', 'Jammers'])
     expect(mock.getSheets().map((sheet) => sheet.title)).toEqual(['Violações', 'Jammers'])
-    expect(mock.batchCalls).toHaveLength(0)
+    expect(mock.addSheetCalls()).toHaveLength(0)
+    expect(mock.dataValidationCalls()).toHaveLength(2)
     expect(mock.headerWrites).toEqual([
       { title: 'Violações', headers: [...violationHeaders] },
       { title: 'Jammers', headers: [...suspiciousHeaders] },
@@ -257,7 +275,8 @@ describe('chromeSpreadsheetService', () => {
     await createChromeSpreadsheetService(createFakeAuth()).clear('spreadsheet-id')
 
     expect(mock.batchClears).toEqual([["'Violações'!A2:Z1000", "'Jammers'!A2:Z1000"]])
-    expect(mock.batchCalls).toHaveLength(0)
+    expect(mock.addSheetCalls()).toHaveLength(0)
+    expect(mock.dataValidationCalls()).toHaveLength(1)
     expect(mock.createBodies).toHaveLength(0)
     expect(mock.getSheets().map((sheet) => sheet.title)).toEqual(['Violations', 'Resolução', 'Violações', 'Jammers'])
     expect(mock.getSheets().map((sheet) => sheet.sheetId)).toEqual([0, 1, 2, 3])

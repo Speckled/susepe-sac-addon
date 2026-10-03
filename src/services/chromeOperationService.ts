@@ -7,11 +7,9 @@ import type {
   ViolationFilters,
 } from '../types/addon'
 import {
-  activeSuspiciousSheetName,
-  activeViolationsSheetName,
-  suspiciousHeaders,
-  violationHeaders,
-} from '../types/addon'
+  violationsWorksheetConfig,
+  suspiciousWorksheetConfig,
+} from '../constants/managedWorksheets'
 import { createGoogleApiClient } from './googleApi'
 import { createGoogleSheetsService } from './googleSheetsService'
 import { createSacExtractionService } from './sacExtractionService'
@@ -91,9 +89,11 @@ async function executeViolations(
   validateDateRange(filters)
   validateDurationRange(filters)
 
-  onProgress({ percent: 20, label: 'Preparando', detail: `Verificando e limpando a aba ${activeViolationsSheetName}.` })
-  await sheets.ensureWorksheet(spreadsheetId, { name: activeViolationsSheetName, headers: violationHeaders, idColumnIndex: 0 })
-  await sheets.clearDataRows(spreadsheetId, [activeViolationsSheetName])
+  onProgress({ percent: 20, label: 'Preparando', detail: `Verificando e limpando a aba ${violationsWorksheetConfig.name}.` })
+  const prep = await sheets.ensureWorksheet(spreadsheetId, violationsWorksheetConfig)
+  if (!prep.reset) {
+    await sheets.clearDataRows(spreadsheetId, [violationsWorksheetConfig], prep.metadata)
+  }
 
   onProgress({ percent: 30, label: 'Extraindo', detail: 'Lendo violações do SAC24.' })
 
@@ -104,12 +104,12 @@ async function executeViolations(
   const rows = mapViolations(result)
   const unique = dedupeById(rows, (row) => row.ViolationId)
 
-  onProgress({ percent: 70, label: 'Sincronizando', detail: `Substituindo o conteúdo de ${activeViolationsSheetName}.` })
+  onProgress({ percent: 70, label: 'Sincronizando', detail: `Substituindo o conteúdo de ${violationsWorksheetConfig.name}.` })
   const sync = await appendInBatches(
     sheets,
     spreadsheetId,
-    activeViolationsSheetName,
-    unique.map((row) => violationHeaders.map((h) => row[h])),
+    violationsWorksheetConfig.name,
+    unique.map((row) => violationsWorksheetConfig.headers.map((header) => row[header])),
     onProgress,
   )
 
@@ -125,9 +125,11 @@ async function executeSuspicious(
 ): Promise<OperationSummary> {
   validateDateRange(filters)
 
-  onProgress({ percent: 20, label: 'Preparando', detail: `Verificando e limpando a aba ${activeSuspiciousSheetName}.` })
-  await sheets.ensureWorksheet(spreadsheetId, { name: activeSuspiciousSheetName, headers: suspiciousHeaders, idColumnIndex: 0 })
-  await sheets.clearDataRows(spreadsheetId, [activeSuspiciousSheetName])
+  onProgress({ percent: 20, label: 'Preparando', detail: `Verificando e limpando a aba ${suspiciousWorksheetConfig.name}.` })
+  const prep = await sheets.ensureWorksheet(spreadsheetId, suspiciousWorksheetConfig)
+  if (!prep.reset) {
+    await sheets.clearDataRows(spreadsheetId, [suspiciousWorksheetConfig], prep.metadata)
+  }
 
   onProgress({ percent: 30, label: 'Extraindo', detail: 'Lendo situações suspeitas do SAC24.' })
 
@@ -144,12 +146,12 @@ async function executeSuspicious(
   const rows = mapSuspiciousEvents(response.events, response.offenders, { ...response.locations, ...locations }, response.users)
   const unique = dedupeById(rows, (row) => row.EventId)
 
-  onProgress({ percent: 70, label: 'Sincronizando', detail: `Substituindo o conteúdo de ${activeSuspiciousSheetName}.` })
+  onProgress({ percent: 70, label: 'Sincronizando', detail: `Substituindo o conteúdo de ${suspiciousWorksheetConfig.name}.` })
   const sync = await appendInBatches(
     sheets,
     spreadsheetId,
-    activeSuspiciousSheetName,
-    unique.map((row) => suspiciousHeaders.map((h) => row[h])),
+    suspiciousWorksheetConfig.name,
+    unique.map((row) => suspiciousWorksheetConfig.headers.map((header) => row[header])),
     onProgress,
   )
 
@@ -179,11 +181,9 @@ function buildViolationRequestBody(filters: ViolationFilters): Record<string, un
     body.violationAlarmTypes = alarmTypes
   }
 
+  body.pendingStatus = filters.historyType
   if (filters.historyType.startsWith('justificationStatus|')) {
-    body.pendingStatus = filters.historyType
     body.currentJustificationOnly = 'V'
-  } else if (filters.historyType !== 'allViolations') {
-    body.pendingStatus = filters.historyType
   }
 
   if (filters.minDurationSeconds !== null || filters.maxDurationSeconds !== null) {

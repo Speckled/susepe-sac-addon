@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createChromeOperationService } from './chromeOperationService'
 import type { GoogleAuthService, OperationContext } from './contracts'
 import type { ViolationFilters, SuspiciousFilters, OperationRequest, OperationSummary } from '../types/addon'
+import { suspiciousWorksheetConfig, violationsWorksheetConfig } from '../constants/managedWorksheets'
 
 const { extraction, sheets } = vi.hoisted(() => ({
   extraction: { extractViolations: vi.fn(), extractSuspicious: vi.fn() },
@@ -23,6 +24,11 @@ const filters: ViolationFilters = {
 }
 const suspiciousFilters: SuspiciousFilters = {
   startDate: filters.startDate, endDate: filters.endDate, regions: [], locationIds: [], categories: [], handledStatus: null,
+}
+const preparationMetadata = {
+  spreadsheetId: 'sheet-1',
+  properties: { title: 'sac-addon-sheet' },
+  sheets: [],
 }
 
 function violations(count: number) {
@@ -57,7 +63,7 @@ function run(
 describe('chromeOperationService', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    sheets.ensureWorksheet.mockResolvedValue(undefined)
+    sheets.ensureWorksheet.mockResolvedValue({ sheetId: 1, reset: false, metadata: preparationMetadata })
     sheets.clearDataRows.mockResolvedValue(undefined)
     sheets.appendRows.mockImplementation(async (_id, _name, rows: string[][]) => rows.length)
   })
@@ -67,9 +73,9 @@ describe('chromeOperationService', () => {
 
     await run('violations', filters)
 
-    expect(sheets.ensureWorksheet).toHaveBeenCalledWith('sheet-1', expect.objectContaining({ name: 'Violações' }))
+    expect(sheets.ensureWorksheet).toHaveBeenCalledWith('sheet-1', violationsWorksheetConfig)
     expect(sheets.clearDataRows).toHaveBeenCalledTimes(1)
-    expect(sheets.clearDataRows).toHaveBeenCalledWith('sheet-1', ['Violações'])
+    expect(sheets.clearDataRows).toHaveBeenCalledWith('sheet-1', [violationsWorksheetConfig], preparationMetadata)
     expect(sheets.clearDataRows.mock.invocationCallOrder[0])
       .toBeLessThan(extraction.extractViolations.mock.invocationCallOrder[0])
     expect(sheets.clearDataRows.mock.invocationCallOrder[0])
@@ -82,12 +88,23 @@ describe('chromeOperationService', () => {
 
     await run('suspicious', suspiciousFilters)
 
-    expect(sheets.ensureWorksheet).toHaveBeenCalledWith('sheet-1', expect.objectContaining({ name: 'Jammers' }))
+    expect(sheets.ensureWorksheet).toHaveBeenCalledWith('sheet-1', suspiciousWorksheetConfig)
     expect(sheets.clearDataRows).toHaveBeenCalledTimes(1)
-    expect(sheets.clearDataRows).toHaveBeenCalledWith('sheet-1', ['Jammers'])
+    expect(sheets.clearDataRows).toHaveBeenCalledWith('sheet-1', [suspiciousWorksheetConfig], preparationMetadata)
     expect(sheets.clearDataRows.mock.invocationCallOrder[0])
       .toBeLessThan(extraction.extractSuspicious.mock.invocationCallOrder[0])
     expect(sheets.appendRows.mock.calls.every((call) => call[1] === 'Jammers')).toBe(true)
+  })
+
+  it('não chama clearDataRows adicionalmente quando ensureWorksheet já reinicializou a aba', async () => {
+    sheets.ensureWorksheet.mockResolvedValue({ sheetId: 1, reset: true, metadata: preparationMetadata })
+    extraction.extractViolations.mockResolvedValue(violations(1))
+
+    await run('violations', filters)
+
+    expect(sheets.ensureWorksheet).toHaveBeenCalledWith('sheet-1', violationsWorksheetConfig)
+    expect(sheets.clearDataRows).not.toHaveBeenCalled()
+    expect(sheets.appendRows).toHaveBeenCalledTimes(1)
   })
 
   it('substitui o conteúdo anterior em vez de comparar com os registros gravados', async () => {
@@ -118,7 +135,7 @@ describe('chromeOperationService', () => {
     expect(await run('violations', filters)).toEqual({
       found: 0, valid: 0, skipped: 0, appended: 0, failed: 0,
     })
-    expect(sheets.clearDataRows).toHaveBeenCalledWith('sheet-1', ['Violações'])
+    expect(sheets.clearDataRows).toHaveBeenCalledWith('sheet-1', [violationsWorksheetConfig], preparationMetadata)
     expect(sheets.appendRows).not.toHaveBeenCalled()
   })
 
@@ -155,7 +172,7 @@ describe('chromeOperationService', () => {
     extraction.extractViolations.mockRejectedValue(new Error('Sessão do SAC24 expirada.'))
 
     await expect(run('violations', filters)).rejects.toThrow('Sessão do SAC24 expirada.')
-    expect(sheets.clearDataRows).toHaveBeenCalledWith('sheet-1', ['Violações'])
+    expect(sheets.clearDataRows).toHaveBeenCalledWith('sheet-1', [violationsWorksheetConfig], preparationMetadata)
     expect(sheets.appendRows).not.toHaveBeenCalled()
   })
 
@@ -176,6 +193,22 @@ describe('chromeOperationService', () => {
     await run('violations', filters)
 
     expect(extraction.extractViolations.mock.calls[0][0]).not.toHaveProperty('regionsList')
+  })
+
+  it('envia pendingStatus no corpo da extração de violações', async () => {
+    extraction.extractViolations.mockResolvedValue(violations(1))
+
+    await run('violations', { ...filters, historyType: 'allViolations' })
+    expect(extraction.extractViolations.mock.calls[0][0]).toMatchObject({
+      pendingStatus: 'allViolations',
+    })
+
+    extraction.extractViolations.mockClear()
+    await run('violations', { ...filters, historyType: 'justificationStatus|Procedente' })
+    expect(extraction.extractViolations.mock.calls[0][0]).toMatchObject({
+      pendingStatus: 'justificationStatus|Procedente',
+      currentJustificationOnly: 'V',
+    })
   })
 
   it.each([false, true, null])('extrai jammers com status %s e completa o estabelecimento pelo catálogo', async (handledStatus) => {

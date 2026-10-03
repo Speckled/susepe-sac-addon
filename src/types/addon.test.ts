@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import manifest from '../../public/manifest.json'
-import { violationHeaders } from './addon'
+import { suspiciousHeaders, violationHeaders } from './addon'
 
 const FIXED_EXTENSION_ID = 'igiaibiafbkhjaigcojldfcngkpnkbpd'
 
@@ -36,9 +36,37 @@ describe('contrato da planilha de violações', () => {
       'DeviceStatus',
       'ViolationTypeId',
       'ViolationType',
-      'Justification',
-      'Description',
-      'ErrorMessage',
+      'Solução',
+      'Descrição',
+      'Message',
+    ])
+  })
+})
+
+describe('contrato da planilha de jammers', () => {
+  it('mantém os cabeçalhos incluindo Procedência, Justificativa e Message', () => {
+    expect(suspiciousHeaders).toEqual([
+      'EventId',
+      'OffenderId',
+      'OffenderName',
+      'InfopenCode',
+      'EstablishmentId',
+      'EstablishmentName',
+      'Region',
+      'Category',
+      'Score',
+      'Details',
+      'InitialDate',
+      'EndDate',
+      'Duration',
+      'HandleDate',
+      'HandleStatus',
+      'HandleDescription',
+      'UserHandlerId',
+      'UserHandlerName',
+      'Procedência',
+      'Justificativa',
+      'Message',
     ])
   })
 })

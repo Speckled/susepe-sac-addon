@@ -46,9 +46,9 @@ export function mapViolations(result: SacExtractResult): ViolationSheetRow[] {
       DeviceStatus: get('device_status'),
       ViolationTypeId: violationTypeId,
       ViolationType: violationTypeName(violationType),
-      Justification: '',
-      Description: '',
-      ErrorMessage: '',
+      Solução: '',
+      Descrição: '',
+      Message: '',
     })
   }
 

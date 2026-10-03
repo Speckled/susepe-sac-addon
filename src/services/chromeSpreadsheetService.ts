@@ -1,27 +1,16 @@
 import { createGoogleApiClient } from './googleApi'
 import { createGoogleDriveService } from './googleDriveService'
-import { createGoogleSheetsService } from './googleSheetsService'
+import { createGoogleSheetsService, type SpreadsheetMetadata } from './googleSheetsService'
 import type { GoogleAuthService, SpreadsheetService } from './contracts'
 import type { AccountState, SpreadsheetState } from '../types/addon'
 import {
-  activeViolationsSheetName,
-  activeSuspiciousSheetName,
-  suspiciousHeaders,
-  violationHeaders,
-} from '../types/addon'
+  MANAGED_WORKSHEETS,
+  violationsWorksheetConfig,
+  suspiciousWorksheetConfig,
+} from '../constants/managedWorksheets'
 
 const SPREADSHEET_NAME = 'sac-addon-sheet'
 const STORAGE_KEY = 'sacAddonSheetId'
-
-interface ActiveWorksheet {
-  name: string
-  headers: readonly string[]
-}
-
-const ACTIVE_WORKSHEETS: readonly ActiveWorksheet[] = [
-  { name: activeViolationsSheetName, headers: violationHeaders },
-  { name: activeSuspiciousSheetName, headers: suspiciousHeaders },
-]
 
 export function createChromeSpreadsheetService(auth: GoogleAuthService): SpreadsheetService {
   async function getToken() {
@@ -54,12 +43,12 @@ export function createChromeSpreadsheetService(auth: GoogleAuthService): Spreads
     }
   }
 
-  async function findOrCreateSpreadsheet(): Promise<{ id: string; created: boolean }> {
+  async function findOrCreateSpreadsheet(): Promise<{ id: string; metadata?: SpreadsheetMetadata; created: boolean }> {
     const storedId = await loadStoredId()
     if (storedId) {
       try {
-        await sheets.getMetadata(storedId)
-        return { id: storedId, created: false }
+        const metadata = await sheets.getMetadata(storedId)
+        return { id: storedId, metadata, created: false }
       } catch {
         // Stored id is no longer valid; fall through to search/create.
       }
@@ -73,45 +62,25 @@ export function createChromeSpreadsheetService(auth: GoogleAuthService): Spreads
     }
 
     const created = await sheets.createSpreadsheet(SPREADSHEET_NAME, [
-      { title: activeViolationsSheetName, columnCount: violationHeaders.length },
-      { title: activeSuspiciousSheetName, columnCount: suspiciousHeaders.length },
+      { title: violationsWorksheetConfig.name, columnCount: violationsWorksheetConfig.headers.length },
+      { title: suspiciousWorksheetConfig.name, columnCount: suspiciousWorksheetConfig.headers.length },
     ])
     await storeId(created.spreadsheetId)
     return { id: created.spreadsheetId, created: true }
   }
 
-  async function ensureActiveWorksheets(spreadsheetId: string): Promise<void> {
-    const metadata = await sheets.getMetadata(spreadsheetId)
-    const titles = new Set(metadata.sheets.map((sheet) => sheet.properties.title))
-    const additions = ACTIVE_WORKSHEETS.filter((worksheet) => !titles.has(worksheet.name))
-
-    if (additions.length > 0) {
-      await sheets.batchUpdate(spreadsheetId, [
-        ...additions.map((worksheet) => ({
-          addSheet: {
-            properties: {
-              title: worksheet.name,
-              gridProperties: { rowCount: 1000, columnCount: worksheet.headers.length },
-            },
-          },
-        })),
-      ])
-    }
-
-    for (const worksheet of ACTIVE_WORKSHEETS) {
-      await sheets.ensureWorksheet(spreadsheetId, {
-        name: worksheet.name,
-        headers: worksheet.headers,
-        idColumnIndex: 0,
-      })
+  async function ensureActiveWorksheets(spreadsheetId: string, metadata?: SpreadsheetMetadata): Promise<void> {
+    const currentMeta = metadata ?? (await sheets.getMetadata(spreadsheetId))
+    for (const worksheet of MANAGED_WORKSHEETS) {
+      await sheets.ensureWorksheet(spreadsheetId, worksheet, currentMeta)
     }
   }
 
   return {
     async connect(_account: Readonly<AccountState>): Promise<SpreadsheetState> {
       try {
-        const { id } = await findOrCreateSpreadsheet()
-        await ensureActiveWorksheets(id)
+        const { id, metadata } = await findOrCreateSpreadsheet()
+        await ensureActiveWorksheets(id, metadata)
         return { status: 'ready', id, name: SPREADSHEET_NAME, error: null }
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Não foi possível conectar a planilha.'
@@ -120,7 +89,7 @@ export function createChromeSpreadsheetService(auth: GoogleAuthService): Spreads
     },
 
     async clear(spreadsheetId: string): Promise<void> {
-      await sheets.clearDataRows(spreadsheetId, ACTIVE_WORKSHEETS.map((worksheet) => worksheet.name))
+      await sheets.clearDataRows(spreadsheetId, MANAGED_WORKSHEETS)
     },
   }
 }
