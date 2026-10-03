@@ -12,17 +12,20 @@ export function createChromeResolutionJournal(): ResolutionJournal {
     try {
       const result = await chrome.storage.local.get(STORAGE_KEY)
       const value = result[STORAGE_KEY]
-      return value && typeof value === 'object' ? (value as JournalStore) : {}
-    } catch {
-      return {}
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+      return Object.fromEntries(
+        Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+      )
+    } catch (error) {
+      throw journalStorageError('Não foi possível ler o journal de resolução.', error)
     }
   }
 
   async function writeStore(store: JournalStore): Promise<void> {
     try {
       await chrome.storage.local.set({ [STORAGE_KEY]: store })
-    } catch {
-      // Storage failure must not block the resolution pipeline.
+    } catch (error) {
+      throw journalStorageError('Não foi possível gravar o journal de resolução.', error)
     }
   }
 
@@ -36,6 +39,10 @@ export function createChromeResolutionJournal(): ResolutionJournal {
       await writeStore(store)
     },
   }
+}
+
+function journalStorageError(message: string, cause: unknown): Error {
+  return Object.assign(new Error(message, { cause }), { kind: 'journal-storage' as const })
 }
 
 export function createMemoryResolutionJournal(initial: JournalStore = {}): ResolutionJournal {
