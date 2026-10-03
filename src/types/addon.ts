@@ -187,8 +187,8 @@ export const suspiciousHeaders = [
 export type SuspiciousHeader = (typeof suspiciousHeaders)[number]
 export type SuspiciousSheetRow = Record<SuspiciousHeader, string>
 
-export const violationsResolutionSheetName = 'Violations Resolution'
-export const suspiciousResolutionSheetName = 'SuspiciousEvents Resolution'
+export const activeViolationsSheetName = 'Violações'
+export const activeSuspiciousSheetName = 'Jammers'
 
 export interface SacExecutionError {
   kind: 'session-expired' | 'network' | 'spreadsheet' | 'forbidden' | 'unexpected'

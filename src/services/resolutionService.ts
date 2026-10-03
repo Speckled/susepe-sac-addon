@@ -1,13 +1,14 @@
 import type { OperationProgress, OperationSummary, SuspiciousResolutionFilters, ViolationResolutionFilters } from '../types/addon'
 import {
+  activeSuspiciousSheetName,
+  activeViolationsSheetName,
   suspiciousHeaders,
-  suspiciousResolutionSheetName,
   violationHeaders,
-  violationsResolutionSheetName,
 } from '../types/addon'
 import type { SuspiciousHandleStatus } from '../types/sac'
 import { toSacTimestamp } from '../utils/dates'
 import type { GoogleSheetsService } from './googleSheetsService'
+import { a1Range } from './googleSheetsService'
 import type { ResolutionJournal } from './resolutionJournal'
 import type { SacResolutionService } from './sacResolutionService'
 
@@ -36,7 +37,7 @@ export async function executeViolationsResolution(
   onProgress: (progress: OperationProgress) => void,
 ): Promise<OperationSummary> {
   const { sheets, writes, journal } = deps
-  const worksheet = violationsResolutionSheetName
+  const worksheet = activeViolationsSheetName
 
   onProgress({ percent: 10, label: 'Preparando', detail: 'Verificando a aba de resolução.' })
   await sheets.ensureWorksheet(spreadsheetId, { name: worksheet, headers: violationHeaders, idColumnIndex: 0 })
@@ -98,7 +99,7 @@ export async function executeSuspiciousResolution(
   onProgress: (progress: OperationProgress) => void,
 ): Promise<OperationSummary> {
   const { sheets, writes, journal } = deps
-  const worksheet = suspiciousResolutionSheetName
+  const worksheet = activeSuspiciousSheetName
 
   onProgress({ percent: 10, label: 'Preparando', detail: 'Verificando a aba de resolução.' })
   await sheets.ensureWorksheet(spreadsheetId, { name: worksheet, headers: suspiciousHeaders, idColumnIndex: 0 })
@@ -272,7 +273,7 @@ async function writeViolationErrors(
   errors: string[],
 ): Promise<void> {
   const errorCol = violationHeaders.indexOf('ErrorMessage')
-  const range = `${worksheet}!${columnLetter(errorCol)}2:${columnLetter(errorCol)}${errors.length + 1}`
+  const range = a1Range(worksheet, `${columnLetter(errorCol)}2:${columnLetter(errorCol)}${errors.length + 1}`)
   await sheets.updateValues(spreadsheetId, range, errors.map((message) => [message]))
 }
 

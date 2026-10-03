@@ -50,7 +50,9 @@ describe('executeViolationsResolution', () => {
     })
     expect(writes.justifyViolations).toHaveBeenCalledOnce()
     expect(writes.notifyViolations).toHaveBeenCalledOnce()
-    expect(deps.sheets.updateValues).toHaveBeenCalledWith('sheet-1', 'Violations Resolution!P2:P2', [['']])
+    expect(deps.sheets.ensureWorksheet).toHaveBeenCalledWith('sheet-1', expect.objectContaining({ name: 'Violações' }))
+    expect(deps.sheets.readRows).toHaveBeenCalledWith('sheet-1', 'Violações')
+    expect(deps.sheets.updateValues).toHaveBeenCalledWith('sheet-1', "'Violações'!P2:P2", [['']])
   })
 
   it('repete somente a etapa pendente após falha parcial de notificação', async () => {
@@ -109,6 +111,8 @@ describe('executeSuspiciousResolution', () => {
     expect(await executeSuspiciousResolution('sheet-1', {}, deps, vi.fn())).toMatchObject({
       found: 2, valid: 1, appended: 1, failed: 0,
     })
+    expect(deps.sheets.ensureWorksheet).toHaveBeenCalledWith('sheet-1', expect.objectContaining({ name: 'Jammers' }))
+    expect(deps.sheets.readRows).toHaveBeenCalledWith('sheet-1', 'Jammers')
     expect(writes.handleSuspicious).toHaveBeenCalledWith('e1', 'SUBSTANTIATED', 'ok')
   })
 
