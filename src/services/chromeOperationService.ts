@@ -6,7 +6,12 @@ import type {
   SuspiciousFilters,
   ViolationFilters,
 } from '../types/addon'
-import { violationHeaders, suspiciousHeaders } from '../types/addon'
+import {
+  activeSuspiciousSheetName,
+  activeViolationsSheetName,
+  suspiciousHeaders,
+  violationHeaders,
+} from '../types/addon'
 import { createGoogleApiClient } from './googleApi'
 import { createGoogleSheetsService } from './googleSheetsService'
 import { createSacExtractionService } from './sacExtractionService'
@@ -95,7 +100,7 @@ async function executeViolations(
   const valid = rows
 
   onProgress({ percent: 70, label: 'Sincronizando', detail: 'Comparando IDs e preparando a planilha.' })
-  const worksheetConfig = { name: 'Violations', headers: violationHeaders, idColumnIndex: 0 }
+  const worksheetConfig = { name: activeViolationsSheetName, headers: violationHeaders, idColumnIndex: 0 }
   await sheets.ensureWorksheet(spreadsheetId, worksheetConfig)
   const existingIds = await sheets.readIds(spreadsheetId, worksheetConfig)
 
@@ -109,7 +114,7 @@ async function executeViolations(
   const sync = await appendInBatches(
     sheets,
     spreadsheetId,
-    'Violations',
+    activeViolationsSheetName,
     toAppend.map((row) => violationHeaders.map((h) => row[h])),
     onProgress,
   )
@@ -141,7 +146,7 @@ async function executeSuspicious(
   const rows = mapSuspiciousEvents(response.events, response.offenders, { ...response.locations, ...locations }, response.users)
 
   onProgress({ percent: 70, label: 'Sincronizando', detail: 'Comparando IDs e preparando a planilha.' })
-  const worksheetConfig = { name: 'SuspiciousEvents', headers: suspiciousHeaders, idColumnIndex: 0 }
+  const worksheetConfig = { name: activeSuspiciousSheetName, headers: suspiciousHeaders, idColumnIndex: 0 }
   await sheets.ensureWorksheet(spreadsheetId, worksheetConfig)
   const existingIds = await sheets.readIds(spreadsheetId, worksheetConfig)
 
@@ -155,7 +160,7 @@ async function executeSuspicious(
   const sync = await appendInBatches(
     sheets,
     spreadsheetId,
-    'SuspiciousEvents',
+    activeSuspiciousSheetName,
     toAppend.map((row) => suspiciousHeaders.map((h) => row[h])),
     onProgress,
   )

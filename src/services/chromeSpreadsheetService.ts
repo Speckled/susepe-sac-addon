@@ -3,13 +3,25 @@ import { createGoogleDriveService } from './googleDriveService'
 import { createGoogleSheetsService } from './googleSheetsService'
 import type { GoogleAuthService, SpreadsheetService } from './contracts'
 import type { AccountState, SpreadsheetState } from '../types/addon'
-import { violationHeaders, suspiciousHeaders } from '../types/addon'
+import {
+  activeViolationsSheetName,
+  activeSuspiciousSheetName,
+  suspiciousHeaders,
+  violationHeaders,
+} from '../types/addon'
 
 const SPREADSHEET_NAME = 'sac-addon-sheet'
 const STORAGE_KEY = 'sacAddonSheetId'
 
-const RESOLUTION_VIOLATIONS_SHEET = 'Violations Resolution'
-const RESOLUTION_SUSPICIOUS_SHEET = 'SuspiciousEvents Resolution'
+interface ActiveWorksheet {
+  name: string
+  headers: readonly string[]
+}
+
+const ACTIVE_WORKSHEETS: readonly ActiveWorksheet[] = [
+  { name: activeViolationsSheetName, headers: violationHeaders },
+  { name: activeSuspiciousSheetName, headers: suspiciousHeaders },
+]
 
 export function createChromeSpreadsheetService(auth: GoogleAuthService): SpreadsheetService {
   async function getToken() {
@@ -60,45 +72,46 @@ export function createChromeSpreadsheetService(auth: GoogleAuthService): Spreads
       return { id: selected.id, created: false }
     }
 
-    const created = await drive.createSpreadsheet(SPREADSHEET_NAME)
-    await storeId(created.id)
-    return { id: created.id, created: true }
+    const created = await sheets.createSpreadsheet(SPREADSHEET_NAME, [
+      { title: activeViolationsSheetName, columnCount: violationHeaders.length },
+      { title: activeSuspiciousSheetName, columnCount: suspiciousHeaders.length },
+    ])
+    await storeId(created.spreadsheetId)
+    return { id: created.spreadsheetId, created: true }
+  }
+
+  async function ensureActiveWorksheets(spreadsheetId: string): Promise<void> {
+    const metadata = await sheets.getMetadata(spreadsheetId)
+    const titles = new Set(metadata.sheets.map((sheet) => sheet.properties.title))
+    const additions = ACTIVE_WORKSHEETS.filter((worksheet) => !titles.has(worksheet.name))
+
+    if (additions.length > 0) {
+      await sheets.batchUpdate(spreadsheetId, [
+        ...additions.map((worksheet) => ({
+          addSheet: {
+            properties: {
+              title: worksheet.name,
+              gridProperties: { rowCount: 1000, columnCount: worksheet.headers.length },
+            },
+          },
+        })),
+      ])
+    }
+
+    for (const worksheet of ACTIVE_WORKSHEETS) {
+      await sheets.ensureWorksheet(spreadsheetId, {
+        name: worksheet.name,
+        headers: worksheet.headers,
+        idColumnIndex: 0,
+      })
+    }
   }
 
   return {
     async connect(_account: Readonly<AccountState>): Promise<SpreadsheetState> {
       try {
-        const { id, created } = await findOrCreateSpreadsheet()
-
-        await sheets.ensureWorksheet(id, {
-          name: 'Violations',
-          headers: violationHeaders,
-          idColumnIndex: 0,
-        })
-        await sheets.ensureWorksheet(id, {
-          name: 'SuspiciousEvents',
-          headers: suspiciousHeaders,
-          idColumnIndex: 0,
-        })
-        await sheets.ensureWorksheet(id, {
-          name: RESOLUTION_VIOLATIONS_SHEET,
-          headers: violationHeaders,
-          idColumnIndex: 0,
-        })
-        await sheets.ensureWorksheet(id, {
-          name: RESOLUTION_SUSPICIOUS_SHEET,
-          headers: suspiciousHeaders,
-          idColumnIndex: 0,
-        })
-
-        if (created) {
-          try {
-            await sheets.getMetadata(id)
-          } catch {
-            // ignore
-          }
-        }
-
+        const { id } = await findOrCreateSpreadsheet()
+        await ensureActiveWorksheets(id)
         return { status: 'ready', id, name: SPREADSHEET_NAME, error: null }
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Não foi possível conectar a planilha.'

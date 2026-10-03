@@ -1,71 +1,236 @@
-import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { suspiciousHeaders, violationHeaders } from '../types/addon'
 import { createChromeSpreadsheetService } from './chromeSpreadsheetService'
 
-describe('chromeSpreadsheetService', () => {
-  function createFakeAuth() {
-    return {
-      signIn: vi.fn(),
-      restoreSession: vi.fn(),
-      getAccessToken: vi.fn().mockResolvedValue('token'),
-      signOut: vi.fn(),
+type SheetState = { sheetId: number; title: string; headers?: string[] }
+type AddSheetRequest = { addSheet: { properties: { title: string } } }
+
+function createFakeAuth() {
+  return {
+    signIn: vi.fn(),
+    restoreSession: vi.fn(),
+    getAccessToken: vi.fn().mockResolvedValue('token'),
+    signOut: vi.fn(),
+  }
+}
+
+function stubChromeStorage(id: string | null) {
+  const stored = id ? { sacAddonSheetId: id } : {}
+  const local = {
+    get: vi.fn().mockResolvedValue(stored),
+    set: vi.fn().mockResolvedValue(undefined),
+    remove: vi.fn().mockResolvedValue(undefined),
+  }
+  vi.stubGlobal('chrome', { storage: { local } })
+  return local
+}
+
+function metadataResponse(sheets: SheetState[]): object {
+  return {
+    spreadsheetId: 'spreadsheet-id',
+    properties: { title: 'sac-addon-sheet' },
+    sheets: sheets.map((sheet) => ({
+      properties: { sheetId: sheet.sheetId, title: sheet.title, gridProperties: { rowCount: 1000, columnCount: 26 } },
+    })),
+  }
+}
+
+function createStatefulFetch(initial: SheetState[]) {
+  let nextSheetId = Math.max(0, ...initial.map((sheet) => sheet.sheetId)) + 1
+  const sheets = initial.map((sheet) => ({ ...sheet, headers: [...(sheet.headers ?? [])] }))
+  const batchCalls: AddSheetRequest[][] = []
+  const createBodies: Array<{ sheets: Array<{ properties: { title: string } }> }> = []
+  const headerWrites: Array<{ title: string; headers: string[] }> = []
+
+  const fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+    const urlString = String(url)
+
+    if (urlString.includes('www.googleapis.com/drive/v3/files')) {
+      return createResponse({ files: [] })
     }
-  }
 
-  function createFetchMock() {
-    return vi.fn().mockImplementation(async (url: string | URL | Request) => {
-      const urlString = String(url)
-      if (urlString.includes('/v4/spreadsheets/') && !urlString.includes('/values/')) {
-        return new Response(
-          JSON.stringify({
-            spreadsheetId: 'stored-id',
-            properties: { title: 'sac-addon-sheet' },
-            sheets: [
-              { properties: { sheetId: 0, title: 'Violations', gridProperties: { rowCount: 1000, columnCount: 26 } } },
-              { properties: { sheetId: 1, title: 'SuspiciousEvents', gridProperties: { rowCount: 1000, columnCount: 18 } } },
-            ],
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        )
-      }
-      if (urlString.includes('/values/')) {
-        return new Response(JSON.stringify({ values: [] }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        })
-      }
-      return new Response('{}', { status: 200 })
-    })
-  }
+    if (urlString.endsWith('/v4/spreadsheets') && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as { sheets: Array<{ properties: { title: string } }> }
+      createBodies.push(body)
+      sheets.splice(0, sheets.length, ...body.sheets.map((sheet) => ({
+        sheetId: nextSheetId++,
+        title: sheet.properties.title,
+        headers: [],
+      })))
+      return createResponse({ spreadsheetId: 'new-id', properties: { title: 'sac-addon-sheet' } })
+    }
 
-  beforeEach(() => {
-    vi.stubGlobal('fetch', createFetchMock())
+    if (urlString.includes(':batchUpdate')) {
+      const body = JSON.parse(String(init?.body)) as { requests: AddSheetRequest[] }
+      batchCalls.push(body.requests)
+      for (const request of body.requests) {
+        sheets.push({ sheetId: nextSheetId++, title: request.addSheet.properties.title, headers: [] })
+      }
+      return createResponse({})
+    }
+
+    if (urlString.includes('/values/')) {
+      const range = decodeURIComponent(urlString.split('/values/')[1].split('?')[0])
+      const title = worksheetTitle(range)
+      const sheet = sheets.find((candidate) => candidate.title === title)
+      if (init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as { values: string[][] }
+        const headers = [...(body.values[0] ?? [])]
+        if (sheet) sheet.headers = headers
+        headerWrites.push({ title, headers })
+        return createResponse({})
+      }
+      return createResponse(sheet?.headers?.length ? { values: [sheet.headers] } : { values: [] })
+    }
+
+    return createResponse(metadataResponse(sheets))
   })
 
-  afterEach(() => {
-    vi.unstubAllGlobals()
+  return {
+    fetch,
+    batchCalls,
+    createBodies,
+    headerWrites,
+    getSheets: () => sheets.map((sheet) => ({ ...sheet, headers: [...(sheet.headers ?? [])] })),
+  }
+}
+
+function worksheetTitle(range: string): string {
+  const match = /^'((?:''|[^'])+)'/.exec(range)
+  if (!match) throw new Error(`Unexpected unquoted worksheet range: ${range}`)
+  return match[1].replace(/''/g, "'")
+}
+
+function createResponse(body: unknown): Response {
+  return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+}
+
+function activeSheets(): SheetState[] {
+  return [
+    { sheetId: 0, title: 'Violações', headers: [...violationHeaders] },
+    { sheetId: 1, title: 'Jammers', headers: [...suspiciousHeaders] },
+  ]
+}
+
+const account = { status: 'ready' as const, profile: { name: 'T', email: 't@example.com' }, error: null }
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('chromeSpreadsheetService', () => {
+  it('reutiliza as duas abas ativas sem mutação estrutural', async () => {
+    stubChromeStorage('spreadsheet-id')
+    const mock = createStatefulFetch(activeSheets())
+    vi.stubGlobal('fetch', mock.fetch)
+
+    const state = await createChromeSpreadsheetService(createFakeAuth()).connect(account)
+
+    expect(state).toMatchObject({ status: 'ready', id: 'spreadsheet-id' })
+    expect(mock.batchCalls).toHaveLength(0)
+    expect(mock.headerWrites).toHaveLength(0)
   })
 
-  it('reutiliza id armazenado quando a planilha ainda existe', async () => {
-    const auth = createFakeAuth()
-    const service = createChromeSpreadsheetService(auth)
+  it('cria somente Jammers quando Violações já existe', async () => {
+    stubChromeStorage('spreadsheet-id')
+    const mock = createStatefulFetch([
+      { sheetId: 0, title: 'Violações', headers: [...violationHeaders] },
+    ])
+    vi.stubGlobal('fetch', mock.fetch)
 
-    vi.stubGlobal('chrome', {
-      storage: {
-        local: {
-          get: vi.fn().mockResolvedValue({ sacAddonSheetId: 'stored-id' }),
-          set: vi.fn().mockResolvedValue(undefined),
-          remove: vi.fn().mockResolvedValue(undefined),
-        },
-      },
-    })
+    expect((await createChromeSpreadsheetService(createFakeAuth()).connect(account)).status).toBe('ready')
+    expect(mock.batchCalls).toEqual([[{ addSheet: { properties: expect.objectContaining({ title: 'Jammers' }) } }]])
+    expect(mock.headerWrites).toEqual([{ title: 'Jammers', headers: [...suspiciousHeaders] }])
+  })
 
-    const state = await service.connect({
-      status: 'ready',
-      profile: { name: 'Teste', email: 'teste@example.com' },
-      error: null,
-    })
+  it('cria somente Violações quando Jammers já existe', async () => {
+    stubChromeStorage('spreadsheet-id')
+    const mock = createStatefulFetch([
+      { sheetId: 0, title: 'Jammers', headers: [...suspiciousHeaders] },
+    ])
+    vi.stubGlobal('fetch', mock.fetch)
 
-    expect(state.status).toBe('ready')
-    expect(state.id).toBe('stored-id')
+    expect((await createChromeSpreadsheetService(createFakeAuth()).connect(account)).status).toBe('ready')
+    expect(mock.batchCalls).toEqual([[{ addSheet: { properties: expect.objectContaining({ title: 'Violações' }) } }]])
+    expect(mock.headerWrites).toEqual([{ title: 'Violações', headers: [...violationHeaders] }])
+  })
+
+  it('cria e inicializa as duas abas ativas quando ambas estão ausentes', async () => {
+    stubChromeStorage('spreadsheet-id')
+    const mock = createStatefulFetch([{ sheetId: 0, title: 'Personalizada', headers: ['Não tocar'] }])
+    vi.stubGlobal('fetch', mock.fetch)
+
+    expect((await createChromeSpreadsheetService(createFakeAuth()).connect(account)).status).toBe('ready')
+    expect(mock.batchCalls[0].map((request) => request.addSheet.properties.title)).toEqual(['Violações', 'Jammers'])
+    expect(mock.headerWrites).toEqual([
+      { title: 'Violações', headers: [...violationHeaders] },
+      { title: 'Jammers', headers: [...suspiciousHeaders] },
+    ])
+    expect(mock.getSheets().find((sheet) => sheet.title === 'Personalizada')?.headers).toEqual(['Não tocar'])
+  })
+
+  it('ignora nomes antigos e abas não relacionadas sem alterá-los', async () => {
+    stubChromeStorage('spreadsheet-id')
+    const mock = createStatefulFetch([
+      { sheetId: 0, title: 'Violations', headers: ['Legado'] },
+      { sheetId: 1, title: 'SuspiciousEvents', headers: ['Legado'] },
+      { sheetId: 2, title: 'Personalizada', headers: ['Não tocar'] },
+      ...activeSheets().map((sheet, index) => ({ ...sheet, sheetId: index + 3 })),
+    ])
+    vi.stubGlobal('fetch', mock.fetch)
+
+    expect((await createChromeSpreadsheetService(createFakeAuth()).connect(account)).status).toBe('ready')
+    expect(mock.batchCalls).toHaveLength(0)
+    expect(mock.getSheets().slice(0, 3)).toEqual([
+      { sheetId: 0, title: 'Violations', headers: ['Legado'] },
+      { sheetId: 1, title: 'SuspiciousEvents', headers: ['Legado'] },
+      { sheetId: 2, title: 'Personalizada', headers: ['Não tocar'] },
+    ])
+  })
+
+  it('é idempotente em conexões repetidas', async () => {
+    stubChromeStorage('spreadsheet-id')
+    const mock = createStatefulFetch([{ sheetId: 0, title: 'Personalizada' }])
+    vi.stubGlobal('fetch', mock.fetch)
+    const service = createChromeSpreadsheetService(createFakeAuth())
+
+    expect((await service.connect(account)).status).toBe('ready')
+    expect((await service.connect(account)).status).toBe('ready')
+    expect(mock.batchCalls).toHaveLength(1)
+    expect(mock.headerWrites).toHaveLength(2)
+  })
+
+  it('mantém a validação de cabeçalhos das abas ativas existentes', async () => {
+    stubChromeStorage('spreadsheet-id')
+    const mock = createStatefulFetch([
+      { sheetId: 0, title: 'Violações', headers: ['Cabeçalho incorreto'] },
+      { sheetId: 1, title: 'Jammers', headers: [...suspiciousHeaders] },
+    ])
+    vi.stubGlobal('fetch', mock.fetch)
+
+    const state = await createChromeSpreadsheetService(createFakeAuth()).connect(account)
+
+    expect(state.status).toBe('error')
+    expect(state.error).toMatch(/cabeçalho da aba "Violações"/)
+    expect(mock.batchCalls).toHaveLength(0)
+  })
+
+  it('cria arquivo com exatamente as abas ativas, inicializa cabeçalhos e armazena o id', async () => {
+    const storage = stubChromeStorage(null)
+    const mock = createStatefulFetch([])
+    vi.stubGlobal('fetch', mock.fetch)
+
+    const state = await createChromeSpreadsheetService(createFakeAuth()).connect(account)
+
+    expect(state).toMatchObject({ status: 'ready', id: 'new-id' })
+    expect(mock.createBodies).toHaveLength(1)
+    expect(mock.createBodies[0].sheets.map((sheet) => sheet.properties.title)).toEqual(['Violações', 'Jammers'])
+    expect(mock.getSheets().map((sheet) => sheet.title)).toEqual(['Violações', 'Jammers'])
+    expect(mock.batchCalls).toHaveLength(0)
+    expect(mock.headerWrites).toEqual([
+      { title: 'Violações', headers: [...violationHeaders] },
+      { title: 'Jammers', headers: [...suspiciousHeaders] },
+    ])
+    expect(storage.set).toHaveBeenCalledWith({ sacAddonSheetId: 'new-id' })
   })
 })
