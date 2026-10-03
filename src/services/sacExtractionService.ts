@@ -101,6 +101,7 @@ function performFetchRequest(endpoint: 'createFetchTask', body: Record<string, u
       controller: 'getViolationsHistory',
       body,
       sessionType: 'mini',
+      ignoreRedirectOnSessionError: null,
       executedWithFetch: true,
     }
 
