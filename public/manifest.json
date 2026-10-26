@@ -5,6 +5,12 @@
   "version": "0.1.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqXeaDj1Knemdzn1sJgpd2iy1EPkjF9AA0kKGvakgEDOc9AzUguWPnrL7K+USLk1Jqksix1O31mDmEWvPOS3XcOpfIdTEAUDm8iXsYNOMLvRRRizKGCHIJHOQeciKMGPn1v7GRlrEXmyFL+mj4jKzUfGRepC4m/FRwp6yCTmk9l99J9PnWKX2ett4ywwJ9q7Ek36pZbLb+05lXyw6ZJw2CP6D7ef8HrkQj5Rcez84HuNrDpbjTQ4BbGf4gzjAteGVxqph+A2L7rwcdl/WDJgLa5isnPSNKc2vRYGhfafNetwher5iNDCxxKlY+4qJ9jnZN9OnUgASNE25m9ssE8AdXwIDAQAB",
   "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": ["identity", "sidePanel", "storage", "scripting", "tabs"],
   "host_permissions": [
     "https://rs.sac24.com.br/*",
@@ -13,7 +19,13 @@
     "https://oauth2.googleapis.com/*"
   ],
   "action": {
-    "default_title": "Abrir SAC24 Assistente"
+    "default_title": "Abrir SAC24 Assistente",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
   },
   "background": {
     "service_worker": "background.js",

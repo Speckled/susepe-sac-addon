@@ -7,12 +7,15 @@
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
     "typecheck": "vue-tsc -b",
-    "test": "vitest run"
+    "test": "vitest run",
+    "icons": "node scripts/generate-icons.mjs",
+    "pack": "npm run icons && vue-tsc -b && vite build && cd dist && rm -f ../sac24-assistente.zip && zip -r ../sac24-assistente.zip . && cd .."
   },
   "dependencies": {
     "vue": "^3.5.22"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "@types/chrome": "^0.1.0",
     "@vitejs/plugin-vue": "^6.0.1",
     "@vue/test-utils": "^2.4.6",

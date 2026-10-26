@@ -3,3 +3,4 @@ dist/
 *.local
 tsconfig.tsbuildinfo
 plans/
+/sac24-assistente*.zip
