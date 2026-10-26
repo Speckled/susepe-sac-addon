@@ -124,7 +124,7 @@ function handledStatusValue() {
 
 .filter-field > span {
   color: var(--ink-muted);
-  font-size: 0.65rem;
+  font-size: var(--fs-xs);
   font-weight: 700;
 }
 
@@ -134,10 +134,10 @@ function handledStatusValue() {
   min-height: 36px;
   padding: 8px 25px 8px 9px;
   color: var(--ink);
-  font-size: 0.68rem;
+  font-size: var(--fs-sm);
   background: var(--paper);
   border: 1px solid var(--line-strong);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
 }
 
 @media (max-width: 370px) {

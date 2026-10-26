@@ -53,18 +53,19 @@ function updateDate(key: keyof DateRangeFilters, event: Event) {
 
 .date-field span {
   color: var(--ink-muted);
-  font-size: 0.65rem;
+  font-size: var(--fs-xs);
   font-weight: 700;
 }
 
 .date-field input {
   width: 100%;
   min-width: 0;
+  min-height: 36px;
   padding: 8px 7px;
   color: var(--ink);
-  font-size: 0.68rem;
+  font-size: var(--fs-sm);
   background: var(--paper);
   border: 1px solid var(--line-strong);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
 }
 </style>

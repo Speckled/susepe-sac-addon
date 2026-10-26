@@ -41,8 +41,8 @@ defineEmits<{
   gap: 10px;
   align-items: center;
   padding: 11px 13px;
-  background: #f3f6f4;
-  border: 1px solid #d7e1db;
+  background: var(--surface-subtle);
+  border: 1px solid var(--surface-subtle-line);
   border-radius: var(--radius);
 }
 
@@ -51,10 +51,10 @@ defineEmits<{
   width: 32px;
   height: 32px;
   place-items: center;
-  color: #23734d;
+  color: var(--ok-ink);
   font-size: 1.1rem;
-  background: #d9f2e5;
-  border-radius: 7px;
+  background: var(--ok-soft);
+  border-radius: var(--radius-sm);
 }
 
 .sheet-copy {
@@ -65,7 +65,7 @@ defineEmits<{
 
 .sheet-copy span {
   color: var(--ink-muted);
-  font-size: 0.62rem;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   letter-spacing: 0.07em;
   text-transform: uppercase;
@@ -74,36 +74,37 @@ defineEmits<{
 .sheet-copy strong {
   overflow: hidden;
   font-family: var(--font-mono);
-  font-size: 0.74rem;
+  font-size: var(--fs-xs);
   text-overflow: ellipsis;
 }
 
 .sheet-copy small {
   color: var(--ink-muted);
-  font-size: 0.65rem;
+  font-size: var(--fs-xs);
 }
 
 .sheet-error {
-  color: #9b372e;
+  color: var(--danger-ink);
 }
 
 .secondary-button {
-  padding: 7px 9px;
-  color: var(--navy);
-  font-size: 0.68rem;
+  min-height: 32px;
+  padding: 7px 10px;
+  color: var(--control-ink);
+  font-size: var(--fs-xs);
   font-weight: 700;
   background: var(--paper);
-  border: 1px solid #bdc9c1;
-  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
 }
 
 .ready-mark {
   display: grid;
-  width: 25px;
-  height: 25px;
+  width: 28px;
+  height: 28px;
   place-items: center;
-  color: #176242;
-  background: #d9f2e5;
+  color: var(--ok-ink);
+  background: var(--ok-soft);
   border-radius: 50%;
 }
 </style>

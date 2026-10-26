@@ -28,14 +28,14 @@ defineProps<{
 <style scoped>
 .progress-block {
   padding: 10px;
-  background: #edf4f7;
+  background: var(--surface-sunken);
   border-radius: 8px;
 }
 
 .progress-copy {
   display: flex;
   justify-content: space-between;
-  font-size: 0.7rem;
+  font-size: var(--fs-sm);
 }
 
 .progress-copy span,
@@ -44,10 +44,10 @@ defineProps<{
 }
 
 .progress-track {
-  height: 5px;
+  height: 6px;
   margin: 7px 0;
   overflow: hidden;
-  background: #d4dfe4;
+  background: var(--surface-track);
   border-radius: 10px;
 }
 
@@ -61,7 +61,7 @@ defineProps<{
 
 .progress-block small {
   display: block;
-  font-size: 0.64rem;
+  font-size: var(--fs-xs);
   line-height: 1.35;
 }
 </style>

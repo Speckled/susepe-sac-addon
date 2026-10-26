@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { computed, onMounted, shallowRef } from 'vue'
 import AccountHeader from './components/AccountHeader.vue'
+import ConfirmDialog from './components/ConfirmDialog.vue'
 import OperationAccordion from './components/OperationAccordion.vue'
+import OperationProgress from './components/OperationProgress.vue'
 import SacSessionStatus from './components/SacSessionStatus.vue'
 import SpreadsheetStatus from './components/SpreadsheetStatus.vue'
 import SuspiciousFilters from './components/SuspiciousFilters.vue'
 import SuspiciousResolutionFilters from './components/SuspiciousResolutionFilters.vue'
+import ToastHost from './components/ToastHost.vue'
 import ViolationFilters from './components/ViolationFilters.vue'
 import ViolationResolutionFilters from './components/ViolationResolutionFilters.vue'
 import { useAddonShell } from './composables/useAddonShell'
 import { createRuntimeServices } from './services/runtimeServices'
+import type { OperationId } from './types/addon'
 
 const runtime = createRuntimeServices()
 const authIsMock = runtime.authMode === 'mock'
@@ -19,10 +23,13 @@ const {
   sacSession,
   spreadsheet,
   operations,
+  accordionOpen,
   authShouldFail,
   activeOperation,
   prerequisitesReady,
   executionHint,
+  toasts,
+  dismissToast,
   signIn,
   restoreAccount,
   signOut,
@@ -30,8 +37,46 @@ const {
   connectSpreadsheet,
   updateFilters,
   updateScenario,
+  setAccordionOpen,
   execute,
 } = useAddonShell(runtime.services)
+
+const operationTitles: Record<OperationId, string> = {
+  violations: 'Extração de Violações',
+  suspicious: 'Extração de Jammers',
+  violationsResolution: 'Resolução de Violações',
+  suspiciousResolution: 'Resolução de Jammers',
+}
+
+const operationCountLabel = computed(() => `${String(Object.keys(operationTitles).length).padStart(2, '0')} fluxos`)
+
+const pendingExecute = shallowRef<OperationId | null>(null)
+const confirmTitle = 'Confirmar execução'
+const confirmMessage = computed(() => {
+  if (!pendingExecute.value) return ''
+  return `Executar “${operationTitles[pendingExecute.value]}” com os filtros atuais? Os registros serão sincronizados com a planilha.`
+})
+
+const activeRun = computed(() => {
+  const id = activeOperation.value
+  if (!id) return null
+  const operation = operations[id]
+  return { id, title: operationTitles[id], progress: operation.progress }
+})
+
+function requestExecute(id: OperationId) {
+  pendingExecute.value = id
+}
+
+function cancelExecute() {
+  pendingExecute.value = null
+}
+
+function confirmExecute() {
+  const id = pendingExecute.value
+  pendingExecute.value = null
+  if (id) void execute(id)
+}
 
 onMounted(restoreAccount)
 </script>
@@ -67,7 +112,15 @@ onMounted(restoreAccount)
       <section class="operations-section" aria-labelledby="operations-title">
         <div class="section-heading">
           <h2 id="operations-title">Operações disponíveis</h2>
-          <span>04 fluxos</span>
+          <span>{{ operationCountLabel }}</span>
+        </div>
+
+        <div v-if="activeRun" class="active-run" aria-live="polite">
+          <div class="active-run-copy">
+            <span>Em execução</span>
+            <strong>{{ activeRun.title }}</strong>
+          </div>
+          <OperationProgress v-if="activeRun.progress" :progress="activeRun.progress" />
         </div>
 
         <div class="operation-list">
@@ -76,11 +129,13 @@ onMounted(restoreAccount)
             title="Extração de Violações"
             description="Extrair ocorrências por tipo e histórico"
             index="01"
+            :open="accordionOpen.violations"
             :disabled="!prerequisitesReady || activeOperation !== null"
             :disabled-hint="executionHint"
             :active-operation="activeOperation === 'violations'"
             :show-scenario="authIsMock"
-            @execute="execute('violations')"
+            @update:open="setAccordionOpen('violations', $event)"
+            @execute="requestExecute('violations')"
             @update-scenario="updateScenario('violations', $event)"
           >
             <ViolationFilters
@@ -94,11 +149,13 @@ onMounted(restoreAccount)
             title="Extração de Jammers"
             description="Extrair situações suspeitas conforme os filtros"
             index="02"
+            :open="accordionOpen.suspicious"
             :disabled="!prerequisitesReady || activeOperation !== null"
             :disabled-hint="executionHint"
             :active-operation="activeOperation === 'suspicious'"
             :show-scenario="authIsMock"
-            @execute="execute('suspicious')"
+            @update:open="setAccordionOpen('suspicious', $event)"
+            @execute="requestExecute('suspicious')"
             @update-scenario="updateScenario('suspicious', $event)"
           >
             <SuspiciousFilters
@@ -112,11 +169,13 @@ onMounted(restoreAccount)
             title="Resolução de Violações"
             description="Justificar e notificar as ocorrências da fila de resolução"
             index="03"
+            :open="accordionOpen.violationsResolution"
             :disabled="!prerequisitesReady || activeOperation !== null"
             :disabled-hint="executionHint"
             :active-operation="activeOperation === 'violationsResolution'"
             :show-scenario="authIsMock"
-            @execute="execute('violationsResolution')"
+            @update:open="setAccordionOpen('violationsResolution', $event)"
+            @execute="requestExecute('violationsResolution')"
             @update-scenario="updateScenario('violationsResolution', $event)"
           >
             <ViolationResolutionFilters
@@ -130,11 +189,13 @@ onMounted(restoreAccount)
             title="Resolução de Jammers"
             description="Tratar as situações suspeitas da fila de resolução"
             index="04"
+            :open="accordionOpen.suspiciousResolution"
             :disabled="!prerequisitesReady || activeOperation !== null"
             :disabled-hint="executionHint"
             :active-operation="activeOperation === 'suspiciousResolution'"
             :show-scenario="authIsMock"
-            @execute="execute('suspiciousResolution')"
+            @update:open="setAccordionOpen('suspiciousResolution', $event)"
+            @execute="requestExecute('suspiciousResolution')"
             @update-scenario="updateScenario('suspiciousResolution', $event)"
           >
             <SuspiciousResolutionFilters />
@@ -147,6 +208,17 @@ onMounted(restoreAccount)
       <span>Milestone 01</span>
       <span>{{ authIsMock ? 'Dados demonstrativos' : 'Integração ativa' }}</span>
     </footer>
+
+    <ConfirmDialog
+      :open="pendingExecute !== null"
+      :title="confirmTitle"
+      :message="confirmMessage"
+      confirm-label="Executar"
+      @confirm="confirmExecute"
+      @cancel="cancelExecute"
+    />
+
+    <ToastHost :toasts="toasts" @dismiss="dismissToast" />
   </div>
 </template>
 
@@ -156,7 +228,7 @@ onMounted(restoreAccount)
   min-height: 100vh;
   flex-direction: column;
   background:
-    linear-gradient(rgba(24, 42, 55, 0.025) 1px, transparent 1px),
+    linear-gradient(var(--canvas-rule) 1px, transparent 1px),
     var(--canvas);
   background-size: 100% 24px;
 }
@@ -178,7 +250,7 @@ onMounted(restoreAccount)
 
 .section-kicker {
   color: var(--blue);
-  font-size: 0.58rem;
+  font-size: var(--fs-2xs);
   font-weight: 800;
   letter-spacing: 0.12em;
 }
@@ -187,7 +259,7 @@ onMounted(restoreAccount)
   margin: 3px 0 2px;
   color: var(--navy);
   font-family: var(--font-display);
-  font-size: 1.18rem;
+  font-size: var(--fs-xl);
   letter-spacing: -0.025em;
 }
 
@@ -195,20 +267,20 @@ onMounted(restoreAccount)
   max-width: 270px;
   margin: 0;
   color: var(--ink-muted);
-  font-size: 0.7rem;
+  font-size: var(--fs-xs);
   line-height: 1.4;
 }
 
 .mock-badge {
   flex: none;
-  padding: 5px 6px;
-  color: #725d20;
-  font-size: 0.5rem;
+  padding: 5px 7px;
+  color: var(--warn-ink);
+  font-size: var(--fs-2xs);
   font-weight: 800;
   letter-spacing: 0.08em;
-  background: #fff0ba;
-  border: 1px solid #e5cd77;
-  border-radius: 4px;
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-xs);
 }
 
 .connection-stack,
@@ -222,12 +294,12 @@ onMounted(restoreAccount)
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #725d20;
-  font-size: 0.62rem;
+  color: var(--warn-ink);
+  font-size: var(--fs-2xs);
 }
 
 .developer-toggle input {
-  accent-color: #ad8520;
+  accent-color: var(--signal);
 }
 
 .operations-section {
@@ -246,23 +318,58 @@ onMounted(restoreAccount)
   margin: 0;
   color: var(--navy);
   font-family: var(--font-display);
-  font-size: 0.85rem;
+  font-size: var(--fs-md);
 }
 
 .section-heading span {
   color: var(--ink-muted);
-  font: 0.58rem var(--font-mono);
+  font: var(--fs-2xs) var(--font-mono);
   text-transform: uppercase;
+}
+
+.active-run {
+  position: sticky;
+  top: 8px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  background: var(--paper);
+  border: 1px solid var(--info-line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-small);
+}
+
+.active-run-copy {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.active-run-copy span {
+  color: var(--info-ink);
+  font-size: var(--fs-2xs);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.active-run-copy strong {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: var(--fs-xs);
 }
 
 .app-footer {
   display: flex;
   justify-content: space-between;
   padding: 9px 14px;
-  color: #77838b;
-  font: 0.56rem var(--font-mono);
-  background: #e8ecee;
-  border-top: 1px solid #d5dcdf;
+  color: var(--footer-ink);
+  font: var(--fs-2xs) var(--font-mono);
+  background: var(--footer-bg);
+  border-top: 1px solid var(--footer-line);
   text-transform: uppercase;
 }
 </style>

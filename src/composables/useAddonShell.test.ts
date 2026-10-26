@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AddonServices } from '../services/contracts'
+import { createMemoryUiStorage } from '../services/uiStorage'
 import { useAddonShell } from './useAddonShell'
 
 function createServices(): AddonServices {
@@ -38,7 +39,7 @@ function createServices(): AddonServices {
 describe('useAddonShell', () => {
   it('bloqueia a execução até todas as conexões estarem prontas', async () => {
     const services = createServices()
-    const shell = useAddonShell(services)
+    const shell = useAddonShell(services, createMemoryUiStorage())
 
     await shell.execute('violations')
     expect(services.operation.execute).not.toHaveBeenCalled()
@@ -83,7 +84,7 @@ describe('useAddonShell', () => {
   it('apresenta falhas de autenticação sem criar uma sessão parcial', async () => {
     const services = createServices()
     vi.mocked(services.auth.signIn).mockRejectedValueOnce(new Error('OAuth indisponível'))
-    const shell = useAddonShell(services)
+    const shell = useAddonShell(services, createMemoryUiStorage())
 
     await shell.signIn()
 
@@ -96,7 +97,7 @@ describe('useAddonShell', () => {
     const services = createServices()
     const summary = { found: 50096, valid: 50096, skipped: 0, appended: 36000, failed: 14096, error: 'Quota exceeded' }
     vi.mocked(services.operation.execute).mockResolvedValueOnce(summary)
-    const shell = useAddonShell(services)
+    const shell = useAddonShell(services, createMemoryUiStorage())
     await shell.signIn()
     await shell.checkSacSession()
     await shell.connectSpreadsheet()
@@ -107,5 +108,56 @@ describe('useAddonShell', () => {
     expect(shell.operations.violations.error).toBe('Quota exceeded')
     expect(shell.operations.violations.progress).toBeNull()
     expect(shell.activeOperation.value).toBeNull()
+  })
+
+  it('persiste filtros e o estado dos acordeões no armazenamento da interface', async () => {
+    vi.useFakeTimers()
+    try {
+      const storage = createMemoryUiStorage()
+      const shell = useAddonShell(createServices(), storage)
+
+      shell.updateFilters('suspicious', {
+        ...shell.operations.suspicious.filters,
+        categories: ['jamming'],
+      })
+      shell.setAccordionOpen('violationsResolution', true)
+      vi.advanceTimersByTime(300)
+
+      const saved = await storage.load()
+      expect(saved).not.toBeNull()
+      expect(saved?.filters.suspicious).toMatchObject({ categories: ['jamming'] })
+      expect(saved?.accordionOpen.violationsResolution).toBe(true)
+      expect(saved?.accordionOpen.violations).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('restaura filtros persistidos em uma nova instância', async () => {
+    const storage = createMemoryUiStorage()
+    await storage.save({
+      version: 1,
+      filters: {
+        violations: {
+          startDate: '2026-01-01',
+          endDate: '2026-01-07',
+          regions: [],
+          locationIds: [],
+          violationTypes: ['401'],
+          historyType: 'onlyOpen',
+          minDurationSeconds: 60,
+          maxDurationSeconds: null,
+        },
+      },
+      accordionOpen: { violations: false },
+    })
+
+    const shell = useAddonShell(createServices(), storage)
+    await vi.waitFor(() => {
+      expect(shell.operations.violations.filters.violationTypes).toEqual(['401'])
+      expect(shell.operations.violations.filters.minDurationSeconds).toBe(60)
+      expect(shell.operations.violations.filters.historyType).toBe('onlyOpen')
+      expect(shell.accordionOpen.violations).toBe(false)
+    })
   })
 })

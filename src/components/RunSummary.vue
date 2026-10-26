@@ -48,23 +48,23 @@ const metrics = computed(() => {
   min-width: 0;
   padding: 8px 3px;
   text-align: center;
-  background: #f0f3f4;
+  background: var(--neutral-soft);
   border-radius: 6px;
 }
 
 .summary-item[data-metric='appended'] {
-  color: #176242;
-  background: #e1f2e9;
+  color: var(--ok-ink);
+  background: var(--ok-soft);
 }
 
 .summary-item[data-metric='failed'] {
-  color: #9b372e;
-  background: #fae8e5;
+  color: var(--danger-ink);
+  background: var(--danger-soft);
 }
 
 .summary-item dt {
   overflow: hidden;
-  font-size: 0.5rem;
+  font-size: var(--fs-2xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -72,7 +72,7 @@ const metrics = computed(() => {
 .summary-item dd {
   margin: 2px 0 0;
   font-family: var(--font-display);
-  font-size: 0.95rem;
+  font-size: var(--fs-lg);
   font-weight: 800;
 }
 </style>

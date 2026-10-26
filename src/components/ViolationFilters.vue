@@ -189,7 +189,7 @@ function updateMaxDuration(event: Event) {
 
 .filter-field > span {
   color: var(--ink-muted);
-  font-size: 0.65rem;
+  font-size: var(--fs-xs);
   font-weight: 700;
 }
 
@@ -199,20 +199,20 @@ function updateMaxDuration(event: Event) {
   min-height: 36px;
   padding: 8px 25px 8px 9px;
   color: var(--ink);
-  font-size: 0.68rem;
+  font-size: var(--fs-sm);
   background: var(--paper);
   border: 1px solid var(--line-strong);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
 }
 
 .filter-field select[aria-invalid='true'] {
-  border-color: #c65d55;
+  border-color: var(--danger-line);
 }
 
 .filter-error {
   margin: 0;
-  color: #942f27;
-  font-size: 0.6rem;
+  color: var(--danger-ink);
+  font-size: var(--fs-2xs);
   line-height: 1.35;
 }
 

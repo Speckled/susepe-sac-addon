@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { AccountState } from '../types/addon'
+import BrandLogo from './BrandLogo.vue'
 
 defineProps<{
   account: Readonly<AccountState>
@@ -13,7 +14,9 @@ defineEmits<{
 
 <template>
   <header class="account-header">
-    <div class="brand-mark" aria-hidden="true">S</div>
+    <div class="brand-mark" aria-hidden="true">
+      <BrandLogo />
+    </div>
     <div class="brand-copy">
       <span class="eyebrow">Extensão Chrome</span>
       <strong>SAC24 Assistente</strong>
@@ -56,10 +59,8 @@ defineEmits<{
   width: 40px;
   height: 40px;
   place-items: center;
+  padding: 6px;
   color: var(--navy);
-  font-family: var(--font-display);
-  font-size: 1.3rem;
-  font-weight: 800;
   background: var(--signal);
   border-radius: 4px 14px 4px 4px;
 }
@@ -78,7 +79,7 @@ defineEmits<{
 
 .eyebrow {
   color: #98a9ba;
-  font-size: 0.64rem;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -123,18 +124,19 @@ defineEmits<{
 }
 
 .profile-copy strong {
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
 }
 
 .profile-copy span {
   color: #a9b7c4;
-  font-size: 0.7rem;
+  font-size: var(--fs-2xs);
 }
 
 .text-button {
-  padding: 5px;
+  min-height: 32px;
+  padding: 5px 8px;
   color: #c6d2dd;
-  font-size: 0.72rem;
+  font-size: var(--fs-xs);
   background: transparent;
   border: 0;
 }
@@ -142,6 +144,6 @@ defineEmits<{
 .inline-error {
   margin: 0;
   color: #ffb7ae;
-  font-size: 0.72rem;
+  font-size: var(--fs-xs);
 }
 </style>

@@ -46,7 +46,7 @@ const statusLabel = computed(() => {
 <style scoped>
 .status-card {
   display: grid;
-  grid-template-columns: 38px minmax(0, 1fr) 30px;
+  grid-template-columns: 38px minmax(0, 1fr) 34px;
   gap: 10px;
   align-items: center;
   padding: 13px;
@@ -61,23 +61,23 @@ const statusLabel = computed(() => {
   width: 38px;
   height: 38px;
   place-items: center;
-  color: #6d7a86;
+  color: var(--neutral-ink);
   font-family: var(--font-display);
-  font-size: 0.78rem;
+  font-size: var(--fs-xs);
   font-weight: 800;
-  background: #e8edf0;
+  background: var(--neutral-soft);
   border-radius: 50%;
 }
 
 .status-icon[data-status='authenticated'] {
-  color: #176242;
-  background: #d9f2e5;
+  color: var(--ok-ink);
+  background: var(--ok-soft);
 }
 
 .status-icon[data-status='expired'],
 .status-icon[data-status='unauthenticated'] {
-  color: #9b372e;
-  background: #fbe2df;
+  color: var(--danger-ink);
+  background: var(--danger-soft);
 }
 
 .status-copy {
@@ -88,7 +88,7 @@ const statusLabel = computed(() => {
 
 .status-title {
   color: var(--ink-muted);
-  font-size: 0.65rem;
+  font-size: var(--fs-xs);
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -96,25 +96,25 @@ const statusLabel = computed(() => {
 
 .status-copy strong {
   margin-top: 1px;
-  font-size: 0.82rem;
+  font-size: var(--fs-md);
 }
 
 .status-copy small {
   margin-top: 2px;
   overflow: hidden;
   color: var(--ink-muted);
-  font-size: 0.67rem;
+  font-size: var(--fs-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .icon-button {
-  width: 30px;
-  height: 30px;
-  color: var(--navy);
+  width: 34px;
+  height: 34px;
+  color: var(--control-ink);
   font-size: 1rem;
-  background: #edf1f3;
+  background: var(--neutral-soft);
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
 }
 </style>

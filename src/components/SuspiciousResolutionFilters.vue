@@ -11,7 +11,7 @@
 <style scoped>
 .resolution-note {
   color: var(--ink-muted);
-  font-size: 0.62rem;
+  font-size: var(--fs-2xs);
   line-height: 1.4;
 }
 
