@@ -27,7 +27,7 @@ export function createSacResolutionService() {
     await runSacWrite(
       'saveStrangerThingHandle',
       {
-        event_id: eventId,
+        eventId,
         status,
         description,
       },

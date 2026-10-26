@@ -68,6 +68,7 @@ export function createChromeOperationService(auth: GoogleAuthService): Operation
         sheets,
         writes: createSacResolutionService(),
         journal: createChromeResolutionJournal(),
+        sleep: (delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs)),
       }
 
       if (request.operation === 'violationsResolution') {

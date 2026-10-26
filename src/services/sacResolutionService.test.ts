@@ -46,7 +46,7 @@ describe('createSacResolutionService', () => {
     return { path, form: new URLSearchParams(options.body) }
   }
 
-  it('envia tratamento de jammers com o controller documentado', async () => {
+  it('envia tratamento de jammers com body[eventId] exigido pelo SAC24', async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ ret: { err: null, data: {} } })))
     const service = createSacResolutionService()
     await service.handleSuspicious('68920', 'SUBSTANTIATED', 'Confirmado')
@@ -55,7 +55,8 @@ describe('createSacResolutionService', () => {
     expect(path).toBe('/ajax/createAjaxTask')
     expect(form.get('controller')).toBe('saveStrangerThingHandle')
     expect(form.get('currentUrl')).toBe('https://rs.sac24.com.br/strangerThings')
-    expect(form.get('body[event_id]')).toBe('68920')
+    expect(form.get('body[eventId]')).toBe('68920')
+    expect(form.has('body[event_id]')).toBe(false)
     expect(form.get('body[status]')).toBe('SUBSTANTIATED')
     expect(form.get('body[description]')).toBe('Confirmado')
   })

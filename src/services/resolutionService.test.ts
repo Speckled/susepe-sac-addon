@@ -41,7 +41,12 @@ function createDeps(writes: unknown, rows: string[][], journal?: ResolutionJourn
       }
     }),
   }
-  return { sheets, writes: writes as never, journal: journal ?? createMemoryResolutionJournal() }
+  return {
+    sheets,
+    writes: writes as never,
+    journal: journal ?? createMemoryResolutionJournal(),
+    sleep: vi.fn().mockResolvedValue(undefined),
+  }
 }
 
 describe('executeViolationsResolution', () => {
@@ -59,6 +64,8 @@ describe('executeViolationsResolution', () => {
     })
     expect(writes.justifyViolations).toHaveBeenCalledOnce()
     expect(writes.notifyViolations).toHaveBeenCalledOnce()
+    expect(deps.sleep).toHaveBeenCalledOnce()
+    expect(deps.sleep).toHaveBeenCalledWith(2000)
     expect(deps.sheets.ensureWorksheet).toHaveBeenCalledWith('sheet-1', violationsWorksheetConfig)
     expect(deps.sheets.readRows).toHaveBeenCalledWith('sheet-1', 'Violações')
     expect(deps.sheets.updateValues).toHaveBeenCalledWith('sheet-1', "'Violações'!P2:P2", [['Success']])
@@ -461,6 +468,9 @@ describe('executeSuspiciousResolution', () => {
     expect(writes.handleSuspicious).toHaveBeenNthCalledWith(1, 'e1', 'SUBSTANTIATED', 'desc 1')
     expect(writes.handleSuspicious).toHaveBeenNthCalledWith(2, 'e2', 'UNSUBSTANTIATED', 'desc 2')
     expect(writes.handleSuspicious).toHaveBeenNthCalledWith(3, 'e3', 'INCONCLUSIVE', 'desc 3')
+    expect(deps.sleep).toHaveBeenCalledTimes(2)
+    expect(deps.sleep).toHaveBeenNthCalledWith(1, 2000)
+    expect(deps.sleep).toHaveBeenNthCalledWith(2, 2000)
     expect(deps.sheets.updateValues).toHaveBeenNthCalledWith(1, 'sheet-1', "'Jammers'!U2:U2", [['Success']])
     expect(deps.sheets.updateValues).toHaveBeenNthCalledWith(2, 'sheet-1', "'Jammers'!U3:U3", [['Success']])
     expect(deps.sheets.updateValues).toHaveBeenNthCalledWith(3, 'sheet-1', "'Jammers'!U4:U4", [['Success']])

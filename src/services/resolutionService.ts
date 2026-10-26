@@ -12,6 +12,7 @@ export interface ResolutionDeps {
   sheets: Pick<GoogleSheetsService, 'ensureWorksheet' | 'readRows' | 'updateValues'>
   writes: SacResolutionService
   journal: ResolutionJournal
+  sleep: (delayMs: number) => Promise<void>
 }
 
 type ViolationQueueEntry =
@@ -54,6 +55,7 @@ export async function executeViolationsResolution(
   let failed = 0
   let timedOut = false
   let processed = 0
+  const waitForNextRequest = createRequestThrottle(deps.sleep)
 
   for (const entry of entries) {
     if (entry.kind === 'blocked') {
@@ -88,6 +90,7 @@ export async function executeViolationsResolution(
 
     for (const step of pending) {
       try {
+        await waitForNextRequest()
         await step.run()
         await journal.markDone(journalKey(spreadsheetId, worksheet, entry.violationId, step.step), step.hash)
       } catch (error) {
@@ -155,6 +158,7 @@ export async function executeSuspiciousResolution(
   let timedOut = false
   let processed = 0
   const failedIds: string[] = []
+  const waitForNextRequest = createRequestThrottle(deps.sleep)
 
   for (const entry of entries) {
     if (entry.kind === 'blocked') {
@@ -180,6 +184,7 @@ export async function executeSuspiciousResolution(
     let rowOutcome = 'Success'
     let journalFailure: unknown
     try {
+      await waitForNextRequest()
       await writes.handleSuspicious(entry.eventId, entry.status, entry.description)
       await journal.markDone(key, hash)
       appended++
@@ -382,6 +387,14 @@ function isTimeoutError(error: unknown): boolean {
 
 function isJournalStorageError(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' && 'kind' in error && error.kind === 'journal-storage')
+}
+
+function createRequestThrottle(sleep: ResolutionDeps['sleep']): () => Promise<void> {
+  let requestStarted = false
+  return async () => {
+    if (requestStarted) await sleep(2000)
+    requestStarted = true
+  }
 }
 
 async function writeRowMessage(
