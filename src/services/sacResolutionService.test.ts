@@ -80,6 +80,7 @@ describe('createSacResolutionService', () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ ret: { err: null, data: { justifications_ids: ['J1'] } } })))
     await createSacResolutionService().justifyViolations({
       violationIds: ['1'],
+      offenderIds: ['2940'],
       status: 'Procedente',
       description: 'Confirmada',
       dateInit: '2026-09-25 10:00:00',
@@ -88,6 +89,7 @@ describe('createSacResolutionService', () => {
     const { form } = formBody()
     expect(form.get('controller')).toBe('saveJustification')
     expect(form.getAll('body[violations_ids][]')).toEqual(['1'])
+    expect(form.getAll('body[offenders_ids][]')).toEqual(['2940'])
     expect(form.get('body[status]')).toBe('Procedente')
     expect(form.get('body[description]')).toBe('Confirmada')
   })
@@ -95,7 +97,7 @@ describe('createSacResolutionService', () => {
   it('propaga erro de negócio do SAC24 como sac-error', async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ ret: { err: 'Violação já justificada' } })))
     await expect(createSacResolutionService().justifyViolations({
-      violationIds: ['1'], status: 'Procedente', description: 'x', dateInit: 'd', dateEnd: 'd',
+      violationIds: ['1'], offenderIds: ['2'], status: 'Procedente', description: 'x', dateInit: 'd', dateEnd: 'd',
     })).rejects.toMatchObject({ kind: 'sac-error', message: 'Violação já justificada' })
   })
 

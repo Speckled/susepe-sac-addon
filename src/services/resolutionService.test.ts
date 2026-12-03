@@ -9,9 +9,10 @@ function blankViolationRow(): string[] {
   return Array.from({ length: violationHeaders.length }, () => '')
 }
 
-function violationRow(id: string, fields: { justification?: string; description?: string; initialDate?: string; endDate?: string; message?: string }): string[] {
+function violationRow(id: string, fields: { offenderId?: string; justification?: string; description?: string; initialDate?: string; endDate?: string; message?: string }): string[] {
   const row = blankViolationRow()
   row[0] = id
+  row[violationHeaders.indexOf('OffenderId')] = fields.offenderId ?? `off-${id}`
   row[violationHeaders.indexOf('Solução')] = fields.justification ?? ''
   row[violationHeaders.indexOf('Descrição')] = fields.description ?? ''
   row[violationHeaders.indexOf('InitialDate')] = fields.initialDate ?? ''
@@ -69,6 +70,23 @@ describe('executeViolationsResolution', () => {
     expect(deps.sheets.ensureWorksheet).toHaveBeenCalledWith('sheet-1', violationsWorksheetConfig)
     expect(deps.sheets.readRows).toHaveBeenCalledWith('sheet-1', 'Violações')
     expect(deps.sheets.updateValues).toHaveBeenCalledWith('sheet-1', "'Violações'!P2:P2", [['Success']])
+  })
+
+  it('não justifica linhas sem OffenderId e grava na Mensagem de Erro', async () => {
+    const writes = {
+      justifyViolations: vi.fn(),
+      notifyViolations: vi.fn(),
+    }
+    const deps = createDeps(writes, [
+      [...violationHeaders],
+      violationRow('1', { offenderId: '', justification: 'Não procedente', description: 'Desc' }),
+    ])
+
+    expect(await executeViolationsResolution('sheet-1', { action: 'justifyOnly' }, deps, vi.fn())).toMatchObject({
+      found: 1, valid: 0, appended: 0, failed: 0,
+    })
+    expect(writes.justifyViolations).not.toHaveBeenCalled()
+    expect(deps.sheets.updateValues).toHaveBeenCalledWith('sheet-1', "'Violações'!P2:P2", [['OffenderId ausente']])
   })
 
   it('não executa linhas com Solução inválida ou ausente e grava na Mensagem de Erro', async () => {
@@ -143,7 +161,7 @@ describe('executeViolationsResolution', () => {
       found: 1, valid: 1, appended: 1, failed: 0,
     })
     expect(writes.justifyViolations).toHaveBeenCalledOnce()
-    expect(writes.justifyViolations).toHaveBeenCalledWith(expect.objectContaining({ violationIds: ['2'] }))
+    expect(writes.justifyViolations).toHaveBeenCalledWith(expect.objectContaining({ violationIds: ['2'], offenderIds: ['off-2'] }))
     expect(deps.sheets.updateValues).toHaveBeenCalledOnce()
     expect(deps.sheets.updateValues).toHaveBeenCalledWith('sheet-1', "'Violações'!P3:P3", [['Success']])
   })

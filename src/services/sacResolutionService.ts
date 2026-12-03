@@ -4,6 +4,8 @@ export type SacResolutionErrorKind = 'session-expired' | 'network' | 'sac-error'
 
 export interface JustifyViolationsInput {
   violationIds: readonly string[]
+  /** One offender ID per violation, in the same order (SAC24 requires `offenders_ids` since 2026-11). */
+  offenderIds: readonly string[]
   status: string
   description: string
   dateInit: string
@@ -60,6 +62,7 @@ export function createSacResolutionService() {
         status: input.status,
         description: input.description,
         files: {},
+        offenders_ids: [...input.offenderIds],
       },
       'https://rs.sac24.com.br/pendingViolations/institution/2',
     )

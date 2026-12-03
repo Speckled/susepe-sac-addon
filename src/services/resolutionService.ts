@@ -19,7 +19,7 @@ type ViolationQueueEntry =
   | { kind: 'blocked'; index: number; message: string }
   | { kind: 'empty'; index: number }
   | { kind: 'invalid'; index: number; reason: string }
-  | { kind: 'valid'; index: number; violationId: string; justification: string; description: string; dateInit: string; dateEnd: string }
+  | { kind: 'valid'; index: number; violationId: string; offenderId: string; justification: string; description: string; dateInit: string; dateEnd: string }
 
 type SuspectQueueEntry =
   | { kind: 'blocked'; index: number; message: string }
@@ -224,6 +224,7 @@ export async function executeSuspiciousResolution(
 function buildViolationEntries(dataRows: string[][], filters: ViolationResolutionFilters): ViolationQueueEntry[] {
   const headers = violationsWorksheetConfig.headers
   const idCol = 0
+  const offenderCol = headers.indexOf('OffenderId')
   const solucaoCol = headers.indexOf('Solução')
   const descricaoCol = headers.indexOf('Descrição')
   const initialCol = headers.indexOf('InitialDate')
@@ -237,6 +238,7 @@ function buildViolationEntries(dataRows: string[][], filters: ViolationResolutio
     }
 
     const violationId = cell(row, idCol)
+    const offenderId = cell(row, offenderCol)
     const solucao = cell(row, solucaoCol)
     const descricao = cell(row, descricaoCol)
 
@@ -248,6 +250,7 @@ function buildViolationEntries(dataRows: string[][], filters: ViolationResolutio
 
     if (!violationId) return { kind: 'invalid', index, reason: 'ViolationId ausente' }
     if (filters.action !== 'notifyOnly') {
+      if (!offenderId) return { kind: 'invalid', index, reason: 'OffenderId ausente' }
       if (!solucao || !validViolationSolutions.has(solucao)) {
         return { kind: 'invalid', index, reason: 'Solução ausente ou inválida' }
       }
@@ -258,6 +261,7 @@ function buildViolationEntries(dataRows: string[][], filters: ViolationResolutio
       kind: 'valid',
       index,
       violationId,
+      offenderId,
       justification: solucao,
       description: descricao,
       dateInit: writeDate(cell(row, initialCol)),
@@ -318,6 +322,7 @@ function buildViolationSteps(
       run: () =>
         writes.justifyViolations({
           violationIds: [entry.violationId],
+          offenderIds: [entry.offenderId],
           status: entry.justification,
           description: entry.description,
           dateInit: entry.dateInit,
