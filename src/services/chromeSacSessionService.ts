@@ -46,9 +46,16 @@ async function findActiveSacTab(): Promise<chrome.tabs.Tab | undefined> {
 function probeSacSession(): boolean {
   try {
     const doc = document as unknown as Record<string, unknown>
-    const hasSettings = typeof document !== 'undefined' && 'pageSettings' in doc && doc.pageSettings != null
-    const settings = hasSettings ? (doc.pageSettings as { institutionId?: unknown }) : null
-    return Boolean(settings?.institutionId != null)
+    if (typeof document === 'undefined' || !('pageSettings' in doc) || doc.pageSettings == null) {
+      return false
+    }
+    const settings = doc.pageSettings as Record<string, unknown>
+    return Boolean(
+      settings.sacUserId != null ||
+      settings.sacUserName != null ||
+      settings.sacUserLogin != null ||
+      settings.institutionId != null,
+    )
   } catch {
     return false
   }

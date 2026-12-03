@@ -5,7 +5,7 @@ import type { ViolationFilters, SuspiciousFilters, OperationRequest, OperationSu
 import { suspiciousWorksheetConfig, violationsWorksheetConfig } from '../constants/managedWorksheets'
 
 const { extraction, sheets } = vi.hoisted(() => ({
-  extraction: { extractViolations: vi.fn(), extractSuspicious: vi.fn() },
+  extraction: { extractViolations: vi.fn(), extractSuspicious: vi.fn(), extractMonitored: vi.fn() },
   sheets: { ensureWorksheet: vi.fn(), clearDataRows: vi.fn(), appendRows: vi.fn() },
 }))
 vi.mock('./sacExtractionService', () => ({ createSacExtractionService: () => extraction }))
@@ -66,6 +66,28 @@ describe('chromeOperationService', () => {
     sheets.ensureWorksheet.mockResolvedValue({ sheetId: 1, reset: false, metadata: preparationMetadata })
     sheets.clearDataRows.mockResolvedValue(undefined)
     sheets.appendRows.mockImplementation(async (_id, _name, rows: string[][]) => rows.length)
+  })
+
+  it('preserva Monitorados quando a leitura do inventário falha', async () => {
+    extraction.extractMonitored.mockRejectedValue(new Error('Inventário incompleto'))
+    await expect(createChromeOperationService(auth).execute(context, { operation: 'monitored', filters: {} }, 'success', vi.fn())).rejects.toThrow('Inventário incompleto')
+    expect(sheets.ensureWorksheet).not.toHaveBeenCalled()
+    expect(sheets.clearDataRows).not.toHaveBeenCalled()
+    expect(sheets.appendRows).not.toHaveBeenCalled()
+  })
+
+  it('grava Monitorados com o status do dispositivo após extrair os dados', async () => {
+    extraction.extractMonitored.mockResolvedValue({
+      data: {
+        keysOrderDefinitionArray: ['offender_id', 'name', 'infopen_code', 'locationId', 'profileId', 'offender_is_victim', 'offender_device'],
+        offendersInfo: [['1', 'Teste', '001', 7, 3, false, '00123']],
+        locationsDictionary: { '7': { location_name: 'Local' } }, profilesDictionary: { '3': 'Perfil' },
+      }, statuses: new Map([['00123', 'Ativo']]),
+    })
+    const summary = await createChromeOperationService(auth).execute(context, { operation: 'monitored', filters: {} }, 'success', vi.fn())
+    expect(summary.appended).toBe(1)
+    expect(sheets.appendRows).toHaveBeenCalledWith('sheet-1', 'Monitorados', [['1', 'Teste', '001', 'Local', 'Perfil', 'Não', '00123', 'Ativo']])
+    expect(extraction.extractMonitored.mock.invocationCallOrder[0]).toBeLessThan(sheets.clearDataRows.mock.invocationCallOrder[0]!)
   })
 
   it('limpa somente a aba Violações antes de consultar o SAC24', async () => {

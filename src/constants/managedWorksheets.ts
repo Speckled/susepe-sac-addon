@@ -3,6 +3,7 @@ import {
   activeViolationsSheetName,
   suspiciousHeaders,
   violationHeaders,
+  monitoredHeaders,
 } from '../types/addon'
 import {
   suspiciousProcedenciaOptions,
@@ -32,7 +33,13 @@ export const suspiciousWorksheetConfig = {
   ],
 } satisfies WorksheetConfig
 
+export const monitoredWorksheetConfig = {
+  name: 'Monitorados',
+  headers: monitoredHeaders,
+} satisfies WorksheetConfig
+
 export const MANAGED_WORKSHEETS: readonly WorksheetConfig[] = [
   violationsWorksheetConfig,
   suspiciousWorksheetConfig,
+  monitoredWorksheetConfig,
 ]

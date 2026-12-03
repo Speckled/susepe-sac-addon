@@ -21,6 +21,49 @@ describe('sacExtractionService', () => {
 
   afterEach(() => vi.unstubAllGlobals())
 
+  function ajaxData(data: unknown) {
+    return new Response(JSON.stringify({ ret: { err: null, data } }))
+  }
+
+  it('consulta os seriais únicos em lotes de 5.000 e normaliza os status', async () => {
+    const offendersInfo = Array.from({ length: 5_001 }, (_, i) => [`${i + 1}`])
+    fetchMock.mockResolvedValueOnce(ajaxData({
+      keysOrderDefinitionArray: ['offender_device'], offendersInfo,
+    })).mockImplementation((_path, options) => {
+      const form = new URLSearchParams(options.body)
+      const devices = form.getAll('body[serial_list][]').map((serial) => ({
+        serial_number: serial,
+        id_status: serial === '1' ? 'NOTA_FISCAL' : 'MANUTENCAO',
+        status: serial === '1' ? 'NOTA_FISCAL' : 'Inspeção',
+      }))
+      return Promise.resolve(ajaxData(devices))
+    })
+    const progress = vi.fn()
+    const result = await createSacExtractionService().extractMonitored(progress)
+    expect(result.statuses.size).toBe(5_001)
+    expect(result.statuses.get('1')).toBe('Perdido Nota Fiscal')
+    expect(result.statuses.get('5001')).toBe('Inspeção')
+    expect(progress).toHaveBeenLastCalledWith(2, 2)
+    const requests = fetchMock.mock.calls
+    expect(new URLSearchParams(requests[0]![1].body).get('controller')).toBe('getOffendersCrudListData')
+    const firstBatch = new URLSearchParams(requests[1]![1].body)
+    const secondBatch = new URLSearchParams(requests[2]![1].body)
+    expect(firstBatch.get('controller')).toBe('getDevices')
+    expect(firstBatch.get('currentUrl')).toBe('https://rs.sac24.com.br/devicesReallocation')
+    expect(firstBatch.getAll('body[serial_list][]')).toHaveLength(5_000)
+    expect(secondBatch.getAll('body[serial_list][]')).toEqual(['5001'])
+  })
+
+  it('rejeita dispositivo duplicado ou não solicitado', async () => {
+    fetchMock.mockResolvedValueOnce(ajaxData({
+      keysOrderDefinitionArray: ['offender_device'], offendersInfo: [['123']],
+    })).mockResolvedValueOnce(ajaxData([
+      { serial_number: '123', id_status: 'ATIVO', status: 'Ativo' },
+      { serial_number: '123', id_status: 'ATIVO', status: 'Ativo' },
+    ]))
+    await expect(createSacExtractionService().extractMonitored(vi.fn())).rejects.toMatchObject({ kind: 'parse' })
+  })
+
   it('executa jammers sem closures e interpreta ret.data com filtros de listas', async () => {
     const event = { eventId: 'event-1', offenderId: 123, category: 'jamming' }
     fetchMock.mockResolvedValue(new Response(JSON.stringify({

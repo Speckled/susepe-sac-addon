@@ -9,12 +9,14 @@ import type {
 import {
   violationsWorksheetConfig,
   suspiciousWorksheetConfig,
+  monitoredWorksheetConfig,
 } from '../constants/managedWorksheets'
 import { createGoogleApiClient } from './googleApi'
 import { createGoogleSheetsService } from './googleSheetsService'
 import { createSacExtractionService } from './sacExtractionService'
 import { mapViolations } from '../mappers/violationMapper'
 import { mapSuspiciousEvents } from '../mappers/suspiciousMapper'
+import { mapMonitored } from '../mappers/monitoredMapper'
 import { toSacTimestamp, daysBetween } from '../utils/dates'
 import { chunk } from '../utils/batch'
 import { locationOptions } from '../constants/operationOptions'
@@ -62,6 +64,21 @@ export function createChromeOperationService(auth: GoogleAuthService): Operation
 
       if (request.operation === 'suspicious') {
         return executeSuspicious(request.filters, spreadsheetId, extraction, sheets, onProgress)
+      }
+
+      if (request.operation === 'monitored') {
+        onProgress({ percent: 15, label: 'Extraindo', detail: 'Lendo monitorados do SAC24.' })
+        const { data, statuses } = await extraction.extractMonitored((batch, batches) => {
+          onProgress({ percent: 20 + Math.floor(40 * batch / batches), label: 'Lendo dispositivos', detail: `Lote ${batch} de ${batches} dos dispositivos associados.` })
+        })
+        const rows = mapMonitored(data, statuses)
+        const unique = dedupeById(rows, row => row['Id Monitorado'])
+        onProgress({ percent: 65, label: 'Preparando', detail: 'Preparando a aba Monitorados.' })
+        const prep = await sheets.ensureWorksheet(spreadsheetId, monitoredWorksheetConfig)
+        if (!prep.reset) await sheets.clearDataRows(spreadsheetId, [monitoredWorksheetConfig], prep.metadata)
+        const sync = await appendInBatches(sheets, spreadsheetId, monitoredWorksheetConfig.name,
+          unique.map(row => monitoredWorksheetConfig.headers.map(header => row[header])), onProgress)
+        return { found: data.offendersInfo.length, valid: rows.length, skipped: rows.length - unique.length, ...sync }
       }
 
       const resolution: ResolutionDeps = {

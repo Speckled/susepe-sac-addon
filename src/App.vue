@@ -46,6 +46,7 @@ const operationTitles: Record<OperationId, string> = {
   suspicious: 'Extração de Jammers',
   violationsResolution: 'Resolução de Violações',
   suspiciousResolution: 'Resolução de Jammers',
+  monitored: 'Extração de Monitorados',
 }
 
 const operationCountLabel = computed(() => `${String(Object.keys(operationTitles).length).padStart(2, '0')} fluxos`)
@@ -199,6 +200,22 @@ onMounted(restoreAccount)
             @update-scenario="updateScenario('suspiciousResolution', $event)"
           >
             <SuspiciousResolutionFilters />
+          </OperationAccordion>
+          <OperationAccordion
+            :operation="operations.monitored"
+            title="Extração de Monitorados"
+            description="Extrair todos os monitorados com o status dos dispositivos"
+            index="05"
+            :open="accordionOpen.monitored"
+            :disabled="!prerequisitesReady || activeOperation !== null"
+            :disabled-hint="executionHint"
+            :active-operation="activeOperation === 'monitored'"
+            :show-scenario="authIsMock"
+            @update:open="setAccordionOpen('monitored', $event)"
+            @execute="requestExecute('monitored')"
+            @update-scenario="updateScenario('monitored', $event)"
+          >
+            <p>Atualiza a aba Monitorados com todos os cadastros, incluindo os que não possuem dispositivo. Mantenha o addon aberto até a conclusão da leitura do inventário.</p>
           </OperationAccordion>
         </div>
       </section>

@@ -16,7 +16,7 @@ import type {
 import { getLastSevenDayRange } from '../utils/dateRange'
 import { useToasts } from './useToasts'
 
-const OPERATION_IDS = ['violations', 'suspicious', 'violationsResolution', 'suspiciousResolution'] as const satisfies readonly OperationId[]
+const OPERATION_IDS = ['violations', 'suspicious', 'violationsResolution', 'suspiciousResolution', 'monitored'] as const satisfies readonly OperationId[]
 
 const createOperation = <T extends OperationId>(
   id: T,
@@ -52,6 +52,7 @@ function createDefaultOperations(): OperationsState {
     }),
     violationsResolution: createOperation('violationsResolution', { action: 'justifyAndNotify' }),
     suspiciousResolution: createOperation('suspiciousResolution', {}),
+    monitored: createOperation('monitored', {}),
   }
 }
 
@@ -70,6 +71,7 @@ export function useAddonShell(services: AddonServices, uiStorage: UiStorage = cr
     suspicious: false,
     violationsResolution: false,
     suspiciousResolution: false,
+    monitored: false,
   })
   const authShouldFail = shallowRef(false)
   const activeOperation = shallowRef<OperationId | null>(null)
@@ -301,6 +303,8 @@ function isSessionExpiredError(error: unknown): boolean {
 
 function buildRequest(id: OperationId, operations: OperationsState): OperationRequest {
   switch (id) {
+    case 'monitored':
+      return { operation: 'monitored', filters: operations.monitored.filters }
     case 'violations':
       return { operation: 'violations', filters: operations.violations.filters }
     case 'suspicious':

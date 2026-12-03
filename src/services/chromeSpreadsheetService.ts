@@ -5,8 +5,6 @@ import type { GoogleAuthService, SpreadsheetService } from './contracts'
 import type { AccountState, SpreadsheetState } from '../types/addon'
 import {
   MANAGED_WORKSHEETS,
-  violationsWorksheetConfig,
-  suspiciousWorksheetConfig,
 } from '../constants/managedWorksheets'
 
 const SPREADSHEET_NAME = 'sac-addon-sheet'
@@ -61,10 +59,8 @@ export function createChromeSpreadsheetService(auth: GoogleAuthService): Spreads
       return { id: selected.id, created: false }
     }
 
-    const created = await sheets.createSpreadsheet(SPREADSHEET_NAME, [
-      { title: violationsWorksheetConfig.name, columnCount: violationsWorksheetConfig.headers.length },
-      { title: suspiciousWorksheetConfig.name, columnCount: suspiciousWorksheetConfig.headers.length },
-    ])
+    const created = await sheets.createSpreadsheet(SPREADSHEET_NAME,
+      MANAGED_WORKSHEETS.map(config => ({ title: config.name, columnCount: config.headers.length })))
     await storeId(created.spreadsheetId)
     return { id: created.spreadsheetId, created: true }
   }

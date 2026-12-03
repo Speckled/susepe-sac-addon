@@ -26,7 +26,7 @@ export interface SpreadsheetState {
   error: string | null
 }
 
-export type OperationId = 'violations' | 'suspicious' | 'violationsResolution' | 'suspiciousResolution'
+export type OperationId = 'violations' | 'suspicious' | 'violationsResolution' | 'suspiciousResolution' | 'monitored'
 export type MockScenario = 'success' | 'empty' | 'session-expired' | 'partial-failure'
 export type OperationStatus = 'idle' | 'running' | 'success' | 'empty' | 'error'
 
@@ -101,6 +101,7 @@ export interface ViolationResolutionFilters {
 export type SuspiciousResolutionFilters = Record<string, never>
 
 export interface OperationFiltersById {
+  monitored: Record<string, never>
   violations: ViolationFilters
   suspicious: SuspiciousFilters
   violationsResolution: ViolationResolutionFilters
@@ -194,6 +195,9 @@ export type SuspiciousSheetRow = Record<SuspiciousHeader, string>
 
 export const activeViolationsSheetName = 'Violações'
 export const activeSuspiciousSheetName = 'Jammers'
+
+export const monitoredHeaders = ['Id Monitorado', 'Nome', 'Infopen', 'Estabelecimento', 'Perfil', 'Vítima', 'Dispositivo', 'Status do Dispositivo'] as const
+export type MonitoredSheetRow = Record<(typeof monitoredHeaders)[number], string>
 
 export interface SacExecutionError {
   kind: 'session-expired' | 'network' | 'spreadsheet' | 'forbidden' | 'unexpected'

@@ -1,4 +1,27 @@
 import type { SacExtractResult, SacExtractError, SacSuspiciousResponseData, SacViolationResponseData } from '../types/sac'
+import type { MonitoredData } from '../mappers/monitoredMapper'
+
+const DEVICE_BATCH_SIZE = 5_000
+
+interface SacDevice {
+  serial_number?: unknown
+  id_status?: unknown
+  status?: unknown
+}
+
+const deviceStatusLabels: Record<string, string> = {
+  ATIVO: 'Ativo',
+  CENTRAL_LOCALIDADES: 'Central para Estabelecimentos',
+  COLETA_SPACECOM: 'Coleta Spacecom',
+  LOCALIDADES_CENTRAL: 'Estabelecimentos para Central',
+  ESTOQUE: 'Estoque',
+  MANUTENCAO: 'Inspeção',
+  PERDIDO: 'Perdido',
+  PERDIDO_COBRANCA: 'Perdido em Cobrança',
+  NOTA_FISCAL: 'Perdido Nota Fiscal',
+  TRANSPORTE: 'Transporte',
+  TRANSPORTE_SPACECOM: 'Transporte Spacecom',
+}
 
 interface SacScriptResult {
   error?: { kind: SacExtractError['kind']; message: string }
@@ -28,7 +51,54 @@ export function createSacExtractionService() {
     }
   }
 
-  return { extractViolations, extractSuspicious }
+  async function extractMonitored(onBatch: (batch: number, totalBatches: number) => void) {
+    const tab = await findActiveSacTab()
+    if (!tab?.id) throw sacError('unauthorized', 'Nenhuma guia ativa do SAC24 foi encontrada.')
+    const target = { tabId: tab.id }
+    const [result] = await chrome.scripting.executeScript({
+      target, world: 'MAIN', func: performAjaxRequest,
+      args: [encodeFormData({ controller: 'getOffendersCrudListData', body: { hideOffenderPersonalInfo: false }, sessionType: 'mini', currentUrl: 'https://rs.sac24.com.br/offenderCrud/list' })],
+    })
+    const { data } = parseScriptResult<{ data: MonitoredData }>(result?.result)
+    if (!Array.isArray(data?.offendersInfo)) throw sacError('parse', 'Lista de monitorados ausente.')
+    const deviceIndex = data.keysOrderDefinitionArray?.indexOf('offender_device') ?? -1
+    if (deviceIndex < 0) throw sacError('parse', 'A resposta do SAC24 não contém a coluna de dispositivo.')
+    const serials = [...new Set(data.offendersInfo
+      .map((row) => String(row?.[deviceIndex] ?? '').trim())
+      .filter(Boolean))]
+    const statuses = new Map<string, string>()
+    const totalBatches = Math.ceil(serials.length / DEVICE_BATCH_SIZE)
+    for (let batch = 0; batch < totalBatches; batch++) {
+      const requested = serials.slice(batch * DEVICE_BATCH_SIZE, (batch + 1) * DEVICE_BATCH_SIZE)
+      const [frame] = await chrome.scripting.executeScript({
+        target, world: 'MAIN', func: performAjaxRequest,
+        args: [encodeFormData({
+          controller: 'getDevices',
+          body: { serial_list: requested },
+          sessionType: 'mini',
+          currentUrl: 'https://rs.sac24.com.br/devicesReallocation',
+        })],
+      })
+      const response = parseScriptResult<{ data: SacDevice[] }>(frame?.result)
+      if (!Array.isArray(response.data)) throw sacError('parse', 'A resposta do SAC24 não contém a lista de dispositivos.')
+      const requestedSet = new Set(requested)
+      for (const device of response.data) {
+        const serial = String(device.serial_number ?? '').trim()
+        const statusCode = String(device.id_status ?? '').trim()
+        const rawStatus = String(device.status ?? '').trim()
+        if (!serial || !requestedSet.has(serial) || statuses.has(serial)) {
+          throw sacError('parse', 'A resposta do SAC24 contém um dispositivo inválido ou duplicado.')
+        }
+        const status = deviceStatusLabels[statusCode] ?? rawStatus
+        if (!status) throw sacError('parse', `O dispositivo ${serial} não possui status.`)
+        statuses.set(serial, status)
+      }
+      onBatch(batch + 1, totalBatches)
+    }
+    return { data, statuses }
+  }
+
+  return { extractViolations, extractSuspicious, extractMonitored }
 }
 
 export type SacExtractionService = ReturnType<typeof createSacExtractionService>
